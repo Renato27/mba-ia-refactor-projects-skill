@@ -1,0 +1,56 @@
+================================
+PHASE 1: PROJECT ANALYSIS
+================================
+Language:      Node.js / JavaScript (versão do Node não declarada, sem `engines`)
+Framework:     Express ^4.18.2 (declarado em package.json, usado em `src/createApp.js` e `src/routes/*.js`)
+Dependencies:  sqlite3 ^5.1.6 (usa também `node:crypto`, `node:util` e `node:http` da stdlib)
+Domain:        E-commerce de cursos online / LMS (User, Course, Enrollment, Payment, AuditLog)
+Architecture:  MVC em camadas (resultado de iterações anteriores): config, database, models, controllers, routes, middlewares, validators, utils, composition root em `createApp.js`
+Source files:  28 files analyzed (~708 lines)
+DB tables:     users, courses, enrollments, payments, audit_logs (SQLite, `:memory:` por padrão, schema e seed criados no boot)
+Entry point:   src/app.js (`npm start` / `node src/app.js`, porta 3000, host 127.0.0.1)
+Endpoints:     3 routes (POST /api/checkout, GET /api/admin/financial-report, DELETE /api/users/:id)
+================================
+
+================================
+ARCHITECTURE AUDIT REPORT
+================================
+Project: ecommerce-api-legacy
+Stack:   Node.js + Express 4.18
+Files:   28 analyzed | ~708 lines of code
+
+## Summary
+CRITICAL: 0 | HIGH: 0 | MEDIUM: 2 | LOW: 2
+Deprecated APIs: none found
+
+## Findings
+
+### [MEDIUM] Misplaced Responsibility (AP-19)
+File: src/controllers/checkout.controller.js:6, src/controllers/checkout.controller.js:17, src/controllers/checkout.controller.js:38, src/controllers/user.controller.js:10-34
+Description: `UserController` guarda regras de domínio que não são handlers HTTP (`identify`, `authenticate`, `register`: verificação de senha, hash, corrida de e-mail). O `CheckoutController` recebe `userController` por injeção e chama esses métodos, ou seja, um controller depende de outro controller.
+Impact: A regra de identidade/cadastro não pode ser reutilizada nem testada sem passar pela camada de controllers. O acoplamento horizontal entre controllers borra as camadas.
+Recommendation: Extrair `identify/authenticate/register` para um service de usuários (`services/user.service.js`), injetado em `UserController` e `CheckoutController`, deixando os controllers só com orquestração (T-03, T-15).
+
+### [MEDIUM] Duplicated Logic (AP-14)
+File: src/validators/checkout.validator.js:8, src/validators/checkout.validator.js:13-18, src/validators/user.validator.js:3-6, src/validators/pagination.validator.js:3-7
+Description: O mesmo parse de inteiro positivo (`/^\d+$/` seguido de `Number.isSafeInteger`) está reimplementado em três validators (`parseCourseId`, `parseUserId`, `parseOptionalInt`), cada um com sua regex e seu `throw new ValidationError('Bad Request')`.
+Impact: Uma correção de regra de id (por exemplo, limites) tem de ser replicada em três lugares, e o comportamento pode divergir.
+Recommendation: Centralizar o parse de inteiro não negativo num helper único de validators e reutilizá-lo nos três (T-11).
+
+### [LOW] Magic Numbers and Strings (AP-22)
+File: src/validators/checkout.validator.js:28, src/validators/pagination.validator.js:5, src/validators/user.validator.js:4, src/middlewares/auth.js:26, src/middlewares/auth.js:33, src/middlewares/auth.js:37, src/config/index.js:28, src/config/index.js:30, src/utils/password.js:9, src/routes/user.routes.js:9
+Description: As strings `'Bad Request'` (3 arquivos) e `'Forbidden'` (3 vezes) estão repetidas como literais. Os tamanhos de bytes `16` (`randomSecret(16)`, salt de `randomBytes(16)`) e `32` (`randomSecret(32)`) estão soltos. A mensagem longa de resposta do DELETE está escrita dentro do arquivo de rota.
+Impact: Mudar uma mensagem ou um tamanho exige caçar cada cópia. O significado dos números não é visível.
+Recommendation: Mover as mensagens para `ERROR_MESSAGES`/`constants.js` e nomear os tamanhos (`SALT_BYTES`, `NEW_USER_PASSWORD_BYTES`, `SECRET_KEY_BYTES`) (T-14).
+
+### [LOW] Poor Naming (AP-23)
+File: src/database/index.js:67, src/models/user.model.js:5, src/models/user.model.js:14, src/controllers/user.controller.js:17
+Description: A coluna `users.pass` e o campo `user.pass` têm nome críptico, e hoje guardam um hash scrypt e não uma senha.
+Impact: O nome induz a pensar em senha em texto puro e dificulta leitura e auditoria. Os campos de request (`usr`, `eml`, `pwd`, `c_id`) também são crípticos, mas fazem parte do contrato público e ficam como estão.
+Recommendation: Renomear a coluna e o campo para `password_hash` (schema é criado no boot, sem dados legados a migrar) (T-14).
+
+================================
+Total: 4 findings
+================================
+
+Phase 2 complete. Proceed with refactoring (Phase 3)? [y/n]

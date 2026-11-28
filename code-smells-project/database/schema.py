@@ -34,3 +34,6 @@ SCHEMA = [
         preco_unitario REAL
     )""",
 ]
+
+# Applied separately: a database that already holds duplicate emails cannot take the index (see init_db).
+UNIQUE_EMAIL_INDEX = "CREATE UNIQUE INDEX IF NOT EXISTS idx_usuarios_email ON usuarios(email)"

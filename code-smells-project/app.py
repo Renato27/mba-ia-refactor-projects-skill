@@ -20,6 +20,7 @@ from utils.security import issue_token
 from validators.common import PageLimits
 from views.order_views import build_order_blueprint
 from views.product_views import build_product_blueprint
+from views.responses import IdConverter
 from views.system_views import build_system_blueprint
 from views.user_views import build_user_blueprint
 
@@ -32,7 +33,9 @@ def create_app(settings=None):
 
     app = Flask(__name__)
     app.config.update(SECRET_KEY=settings.secret_key, DATABASE_PATH=settings.database_path,
-                      ADMIN_TOKEN=settings.admin_token, TOKEN_TTL=settings.token_ttl)
+                      ADMIN_TOKEN=settings.admin_token, TOKEN_TTL=settings.token_ttl,
+                      MAX_CONTENT_LENGTH=settings.max_request_bytes)
+    app.url_map.converters["id"] = IdConverter
     CORS(app, origins=settings.cors_origins)
     app.teardown_appcontext(close_db)
     with app.app_context():

@@ -1,0 +1,51 @@
+================================
+PHASE 3: REFACTORING COMPLETE
+================================
+## New Project Structure
+```
+app.py                    # launcher + create_app (inalterado: `python app.py`; +MAX_CONTENT_LENGTH)
+constants.py              # + DEFAULT_PORT/HOST/DATABASE_PATH, MONEY_DECIMALS, limites de validação
+config/settings.py        # + max_request_bytes (MAX_REQUEST_BYTES), defaults vindos de constants
+controllers/              # usam PageLimits.parse; validate_product sem flag `creating`
+middlewares/error_handler.py  # HTTPException agora vira JSON {"erro": ...}
+models/                   # order_model reaproveita ACTIVE de product_model; round com MONEY_DECIMALS
+validators/common.py      # PageLimits.parse, is_int, is_number (só finitos)
+validators/*_validator.py # limites de tamanho, mesmas regras no POST e no PUT de produto
+views/pagination.py       # NOVO: page_args() (limit/offset)
+views/*_views.py          # usam page_args()
+```
+
+## Findings Resolved
+- Missing input validation (AP-15) → `NaN`/`Infinity` rejeitados em `preco` e nos filtros (`math.isfinite`). Nome e categoria agora valem também no PUT. Limites: nome 200, email 254, senha 128, 100 itens por pedido, quantidade até 1.000.000. Corpo da requisição limitado a 1 MiB (`MAX_CONTENT_LENGTH`, configurável por `MAX_REQUEST_BYTES`).
+- Broad exception handling / inconsistent error shape (AP-16) → `HTTPException` devolve `{"erro": descrição}` com o mesmo status e os mesmos headers (ex.: `Allow` no 405).
+- Duplicated logic (AP-14) → `ACTIVE` único, `is_int` único, `PageLimits.parse` e `page_args()` no lugar das cópias de paginação.
+- Magic numbers (AP-22) → constantes nomeadas para porta, host, caminho do banco e casas decimais.
+
+## Intentional Behavior Changes
+Baseline é o HEAD, extraído com `git archive` para um diretório temporário.
+- **404 de rota inexistente e de id não numérico** (`/nao-existe`, `/produtos/abc`): o corpo era HTML do Werkzeug e agora é `{"erro": "..."}`. O status 404 é o mesmo. Isso corrige o formato de erro inconsistente (AP-16).
+- **Validação mais estrita, só para entrada que o original aceitava por engano (AP-15):**
+  - `preco` `NaN`/`Infinity` → 400;
+  - `preco_min`/`preco_max` com `nan`/`inf` → 400;
+  - PUT `/produtos/<id>` com categoria inválida ou nome curto/longo → 400;
+  - nome/email/senha acima do limite → 400;
+  - mais de 100 itens ou quantidade acima de 1.000.000 → 400;
+  - corpo acima de 1 MiB → 413 em JSON.
+
+  Nenhuma requisição válida muda de resposta.
+- Em todas as demais requisições dos três modos, status e corpo ficaram idênticos ao baseline.
+
+## Validation
+  ✓ Application boots without errors (log sem Traceback, Error ou DeprecationWarning nos 3 modos; `python app.py` com `PORT`)
+  ✓ All endpoints respond (50/50 match baseline status codes em cada modo: `X-Admin-Token`, anônimo, Bearer de usuário)
+  ✓ Response bodies match baseline except intentional changes (únicas diferenças: os 2 corpos 404 acima, iguais nos 3 modos)
+  ✓ Zero catalog anti-patterns remaining (re-scan dos sinais do catálogo: 0 ocorrências. Só ficam os literais dentro de `constants.py`, a constante `ACTIVE` e `is_int` em `validators/common.py`, e `page_args` em `views/pagination.py`, que são os lugares únicos pretendidos)
+================================
+
+Não fiz commit. Uma alteração não é minha e continua no working tree: `models/system_model.py` já estava modificada quando comecei. A mudança troca f-strings por queries fixas e é equivalente em comportamento, então não mexi nela. Há também mudanças não commitadas em `ecommerce-api-legacy/` que não vieram desta execução.
+
+O que não verifiquei:
+- O re-scan do catálogo foi feito com `validation/catalog_scan.sh` mais greps. Não passei um linter completo.
+- A checagem de concorrência foi feita só em `POST /pedidos`, com 20 chamadas em paralelo contra o produto 6. Resultado: 8 criações (201) e 12 rejeições por estoque (400), batendo com o estoque 8.
+- Os testes extras de validação (`NaN`, categoria no PUT, limites de tamanho, 413) rodaram só no modo admin.
+- O smoke de 50 requisições não inclui um `PUT` em rota existente com método errado, então o 405 não foi exercitado. Só o caminho de 404 foi comparado com o baseline.

@@ -1,0 +1,65 @@
+================================
+PHASE 1: PROJECT ANALYSIS
+================================
+Language:      Python (versão não declarada)
+Framework:     Flask 3.1.1 (`flask==3.1.1`, `from flask import Flask, Blueprint`)
+Dependencies:  flask-cors 5.0.1; werkzeug e itsdangerous (transitivas do Flask, usadas em `utils/security.py`); sqlite3 (stdlib)
+Domain:        E-commerce / loja (Produto, Usuário, Pedido, ItemPedido)
+Architecture:  MVC em camadas (views → controllers → models → database), com config, validators, middlewares e app factory. Esta é uma re-execução sobre código já refatorado.
+Source files:  35 files analyzed (~1117 lines)
+DB tables:     produtos, usuarios, pedidos, itens_pedido (SQLite `loja.db`, criado e populado no boot)
+Entry point:   `app.py`, rodado com `python app.py` (padrão 127.0.0.1:5000, `PORT` e `HOST` sobrescrevem)
+Endpoints:     19 routes
+  GET /, GET /health, POST /admin/reset-db, POST /admin/query,
+  GET /produtos, GET /produtos/busca, GET /produtos/<id>, POST /produtos, PUT /produtos/<id>, DELETE /produtos/<id>,
+  GET /usuarios, GET /usuarios/<id>, POST /usuarios, POST /login,
+  POST /pedidos, GET /pedidos, GET /pedidos/usuario/<id>, PUT /pedidos/<id>/status, GET /relatorios/vendas
+================================
+
+Reli os 35 arquivos de ponta a ponta e passei cada entrada do catálogo (AP-01 a AP-25) por eles. Como a primeira varredura achou menos de 5 itens, fiz uma segunda varredura arquivo por arquivo. Não rodei nada, só li. Não contei como achado o que o playbook trata como resolvido:
+- as senhas demo em `config/settings.py:11-15`, que só valem fora de produção;
+- a verificação do hash legado em `utils/security.py:16-19`, usada só para migrar;
+- as rotas `/admin/*`, protegidas por token de administrador.
+
+================================
+ARCHITECTURE AUDIT REPORT
+================================
+Project: code-smells-project
+Stack:   Python + Flask 3.1.1
+Files:   35 analyzed | ~1117 lines of code
+
+## Summary
+CRITICAL: 0 | HIGH: 0 | MEDIUM: 3 | LOW: 1
+Deprecated APIs: none found
+
+## Findings
+
+### [MEDIUM] Missing input validation (AP-15)
+File: validators/product_validator.py:21-28, validators/product_validator.py:29-35, validators/product_validator.py:40-46, validators/user_validator.py:7-24, validators/order_validator.py:18-23, app.py:33-35
+Description: `validate_product` aceita `preco` com `is_number(preco)` e só rejeita `preco < 0`, então `NaN` e `Infinity` passam. O parser JSON do Python aceita esses literais por padrão, mas eu não rodei o app para confirmar. `parse_price_filter` usa `float(value)` e também aceita `"nan"` e `"inf"`. As regras de tamanho do nome e de categoria válida só rodam com `creating=True` (linhas 29-35), então um PUT grava qualquer categoria e qualquer tamanho de nome. `nome`, `email` e `senha` não têm tamanho máximo (`user_validator.py:7-24`), e o `senha` vai inteiro para o hash scrypt. A lista `itens` e `quantidade` em `validate_order` não têm teto, e `app.py` não define `MAX_CONTENT_LENGTH`.
+Impact: Preços inválidos entram no banco, o PUT burla regras que o POST aplica, e senhas ou corpos enormes consomem CPU e memória.
+Recommendation: Em `validators/`, rejeitar valores não finitos com `math.isfinite` em `preco` e nos filtros. Aplicar nome e categoria também no update. Definir tamanhos máximos para nome, email, senha e itens. Configurar `MAX_CONTENT_LENGTH` pelo `Settings` (T-11).
+
+### [MEDIUM] Broad exception handling / inconsistent error shape (AP-16)
+File: middlewares/error_handler.py:16-17
+Description: `handle_unexpected` devolve `HTTPException` do Werkzeug como está (`return e`). Rota inexistente, método não permitido e id não numérico em `<int:...>` voltam como página HTML, enquanto os demais erros voltam como `{"erro": ...}`.
+Impact: Os clientes recebem dois formatos de erro, e o corpo HTML não é tratado como JSON.
+Recommendation: Converter `HTTPException` para `{"erro": e.description}` mantendo `e.code` e os headers, para que o status continue o mesmo (T-07).
+
+### [MEDIUM] Duplicated logic (AP-14)
+File: models/product_model.py:1, models/order_model.py:37, validators/order_validator.py:12, validators/order_validator.py:19-22, validators/product_validator.py:23, views/product_views.py:9, views/product_views.py:17, views/user_views.py:12, views/order_views.py:18, views/order_views.py:25, controllers/order_controller.py:30, controllers/order_controller.py:33, controllers/product_controller.py:16, controllers/product_controller.py:46, controllers/user_controller.py:20
+Description: O filtro SQL de produto ativo existe em dois lugares: a constante `ACTIVE` em `product_model.py:1` e o literal `COALESCE(ativo, 1) = 1` em `order_model.py:37`. O teste "é int e não é bool" (`isinstance(x, int) and not isinstance(x, bool)`) aparece três vezes nos validators, sem um helper `is_int` ao lado de `is_number`. A leitura de `limit` e `offset` em `request.args.get(...)` e a chamada `*parse_pagination(limit, offset, self.page_limits)` se repetem em 5 views e 6 controllers.
+Impact: Mudar a regra de produto ativo ou de paginação em uma cópia deixa as outras com o comportamento antigo.
+Recommendation: Exportar `ACTIVE` do `product_model` para o `order_model`. Criar `is_int` em `validators/common.py` e usá-lo nos validators. Centralizar a leitura de paginação em um helper (T-11).
+
+### [LOW] Magic numbers and strings (AP-22)
+File: models/order_model.py:120-122, models/order_model.py:126, config/settings.py:20-23
+Description: O literal `2` aparece como casas decimais em quatro chamadas `round(..., 2)` do relatório de vendas. O `Settings` mistura defaults em `constants.py` (`DEFAULT_PAGE_SIZE`, `DEFAULT_TOKEN_TTL_SECONDS`) com literais soltos: porta `5000`, host `"127.0.0.1"` e banco `"loja.db"`.
+Impact: A regra de arredondamento e os defaults ficam espalhados, e mudar um exige procurar cada cópia.
+Recommendation: Criar `MONEY_DECIMALS`, `DEFAULT_PORT`, `DEFAULT_HOST` e `DEFAULT_DATABASE_PATH` em `constants.py` e usá-los nesses pontos (T-14).
+
+================================
+Total: 4 findings
+================================
+
+Phase 2 complete. Proceed with refactoring (Phase 3)? [y/n]

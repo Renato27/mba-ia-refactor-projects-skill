@@ -2,8 +2,18 @@ import sqlite3
 
 from errors import DatabaseError
 
-TABLES = ("produtos", "usuarios", "pedidos")
-RESET_ORDER = ("itens_pedido", "pedidos", "produtos", "usuarios")  # children first
+COUNT_QUERIES = {
+    "produtos": "SELECT COUNT(*) FROM produtos",
+    "usuarios": "SELECT COUNT(*) FROM usuarios",
+    "pedidos": "SELECT COUNT(*) FROM pedidos",
+}
+# children first
+RESET_QUERIES = (
+    "DELETE FROM itens_pedido",
+    "DELETE FROM pedidos",
+    "DELETE FROM produtos",
+    "DELETE FROM usuarios",
+)
 
 
 class SystemModel:
@@ -13,15 +23,15 @@ class SystemModel:
     def counts(self):
         db = self._db()
         try:
-            return {tabela: db.execute(f"SELECT COUNT(*) FROM {tabela}").fetchone()[0] for tabela in TABLES}
+            return {tabela: db.execute(sql).fetchone()[0] for tabela, sql in COUNT_QUERIES.items()}
         except sqlite3.Error as exc:
             raise DatabaseError("Falha ao consultar o banco") from exc
 
     def reset(self):
         db = self._db()
         with db:
-            for tabela in RESET_ORDER:
-                db.execute(f"DELETE FROM {tabela}")
+            for sql in RESET_QUERIES:
+                db.execute(sql)
 
     def run_query(self, sql):
         """Admin-only. Returns rows for SELECT, otherwise None after commit."""

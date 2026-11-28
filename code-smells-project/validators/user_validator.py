@@ -1,5 +1,6 @@
 import re
 
+from constants import USER_EMAIL_MAX, USER_NAME_MAX, USER_PASSWORD_MAX
 from errors import ValidationError
 from validators.common import require_body
 
@@ -21,8 +22,13 @@ def validate_new_user(dados):
     nome, email, senha = _text_fields(dados, ("nome", "email", "senha"), "Nome, email e senha são obrigatórios")
     if not EMAIL_PATTERN.match(email):
         raise ValidationError("Email inválido")
+    if len(nome) > USER_NAME_MAX or len(email) > USER_EMAIL_MAX or len(senha) > USER_PASSWORD_MAX:
+        raise ValidationError("Dados inválidos")
     return nome, email, senha
 
 
 def validate_login(dados):
-    return _text_fields(dados, ("email", "senha"), "Email e senha são obrigatórios")
+    email, senha = _text_fields(dados, ("email", "senha"), "Email e senha são obrigatórios")
+    if len(email) > USER_EMAIL_MAX or len(senha) > USER_PASSWORD_MAX:
+        raise ValidationError("Dados inválidos")
+    return email, senha

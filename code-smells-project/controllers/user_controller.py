@@ -4,7 +4,6 @@ from constants import USER_TYPE_CUSTOMER
 from controllers.access import ensure_owner_or_admin
 from errors import ConflictError, NotFoundError, UnauthorizedError
 from utils.security import hash_password, verify_password
-from validators.common import parse_pagination
 from validators.user_validator import validate_login, validate_new_user
 
 log = logging.getLogger(__name__)
@@ -17,7 +16,7 @@ class UserController:
         self.page_limits = page_limits
 
     def list(self, limit, offset):
-        return self.users.list_all(*parse_pagination(limit, offset, self.page_limits))
+        return self.users.list_all(*self.page_limits.parse(limit, offset))
 
     def get(self, usuario_id, current_user):
         ensure_owner_or_admin(current_user, usuario_id)

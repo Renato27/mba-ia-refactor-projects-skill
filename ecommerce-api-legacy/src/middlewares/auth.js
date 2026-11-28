@@ -1,5 +1,6 @@
 const crypto = require('node:crypto');
 const { ForbiddenError } = require('../errors');
+const { ERROR_MESSAGES } = require('../constants');
 const { verifyToken } = require('../utils/token');
 
 const safeEqual = (a, b) => a.length === b.length && crypto.timingSafeEqual(a, b);
@@ -23,18 +24,18 @@ function createAuth({ adminToken, secretKey, users }) {
                 req.auth = { isAdmin: false, userId };
                 return next();
             }
-            return next(new ForbiddenError('Forbidden'));
+            return next(new ForbiddenError(ERROR_MESSAGES.FORBIDDEN));
         } catch (err) {
             return next(err);
         }
     }
 
     const requireAdmin = [authenticate, (req, res, next) => (
-        req.auth.isAdmin ? next() : next(new ForbiddenError('Forbidden')))];
+        req.auth.isAdmin ? next() : next(new ForbiddenError(ERROR_MESSAGES.FORBIDDEN)))];
 
     // Usuário comum só alcança o próprio recurso (`:id`); admin alcança todos.
     const requireSelfOrAdmin = [authenticate, (req, res, next) => (
-        req.auth.isAdmin || String(req.auth.userId) === req.params.id ? next() : next(new ForbiddenError('Forbidden')))];
+        req.auth.isAdmin || String(req.auth.userId) === req.params.id ? next() : next(new ForbiddenError(ERROR_MESSAGES.FORBIDDEN)))];
 
     return { requireAdmin, requireSelfOrAdmin };
 }

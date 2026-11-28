@@ -29,7 +29,8 @@ def seed(db, passwords):
             SEED_PRODUCTS,
         )
         db.executemany(
-            "INSERT INTO usuarios (nome, email, senha, tipo) VALUES (?, ?, ?, ?)",
-            [(nome, email, hash_password(passwords[email]), tipo)
+            "INSERT INTO usuarios (nome, email, senha, tipo)"
+            " SELECT ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM usuarios WHERE email = ?)",
+            [(nome, email, hash_password(passwords[email]), tipo, email)
              for nome, email, tipo in SEED_USERS if email in passwords],
         )

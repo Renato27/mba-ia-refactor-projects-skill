@@ -1,0 +1,43 @@
+######## code-smells-project
+AP-02 SQL concatenado/f-string/template              0
+AP-01 segredo literal                                0
+AP-04 hash fraco (md5/sha1/base64)                   0
+AP-11 debug=True / 0.0.0.0 fixo                      0
+AP-16 except: sem tipo                               0
+AP-17 datetime.utcnow / Query.get                    0
+AP-21 print/console.log                              0
+AP-05 senha em to_dict/resposta                      0
+AP-08 conexão global/global                         0
+AP-12 token fake                                     0
+######## ecommerce-api-legacy
+AP-02 SQL concatenado/f-string/template              0
+AP-01 segredo literal                                0
+AP-04 hash fraco (md5/sha1/base64)                   0
+AP-11 debug=True / 0.0.0.0 fixo                      0
+AP-16 except: sem tipo                               0
+AP-17 datetime.utcnow / Query.get                    0
+AP-21 print/console.log                              3
+    ./src/utils/logger.js:2:    info: (msg) => console.log(`[INFO] ${msg}`),
+    ./src/utils/logger.js:3:    warn: (msg) => console.warn(`[WARN] ${msg}`),
+    ./src/utils/logger.js:4:    error: (msg) => console.error(`[ERROR] ${msg}`),
+AP-05 senha em to_dict/resposta                      0
+AP-08 conexão global/global                         0
+AP-12 token fake                                     0
+######## task-manager-api
+AP-02 SQL concatenado/f-string/template              0
+AP-01 segredo literal                                0
+AP-04 hash fraco (md5/sha1/base64)                   1
+    ./models/user.py:20:    return hashlib.md5(password.encode()).hexdigest()
+AP-11 debug=True / 0.0.0.0 fixo                      0
+AP-16 except: sem tipo                               0
+AP-17 datetime.utcnow / Query.get                    1
+    ./utils/dates.py:5:    # Naive UTC: keeps the stored and serialized format identical to the former datetime.utcnow().
+AP-21 print/console.log                              5
+    ./seed.py:70:        print(f'  {password_variable} não definida: usando a senha de desenvolvimento para {email}')
+    ./seed.py:93:        print("Seed concluído com sucesso!")
+    ./seed.py:94:        print(f"  {User.count()} usuários")
+    ./seed.py:95:        print(f"  {Category.count()} categorias")
+    ./seed.py:96:        print(f"  {Task.count()} tasks")
+AP-05 senha em to_dict/resposta                      0
+AP-08 conexão global/global                         0
+AP-12 token fake                                     0

@@ -14,6 +14,7 @@ def register_error_handlers(app):
     @app.errorhandler(Exception)
     def handle_unexpected(e):
         if isinstance(e, HTTPException):
-            return e
+            headers = [(k, v) for k, v in e.get_headers() if k.lower() not in ("content-type", "content-length")]
+            return jsonify({"erro": e.description}), e.code, headers
         app.logger.exception("unhandled error")
         return jsonify({"erro": "Erro interno do servidor"}), 500

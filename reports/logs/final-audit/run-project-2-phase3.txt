@@ -1,0 +1,54 @@
+================================
+PHASE 3: REFACTORING COMPLETE
+================================
+## New Project Structure
+```
+src/
+├── app.js                      # entry point (npm start), porta via PORT
+├── createApp.js                # composition root (injeção de dependências)
+├── config/index.js             # env, defaults de dev, tamanhos de bytes nomeados
+├── constants.js                # status, mensagens de erro e de resposta
+├── errors.js
+├── database/index.js           # conexão serializada, transação, schema (coluna password_hash)
+├── models/                     # user, course, enrollment, payment, auditLog, report
+├── services/
+│   ├── paymentGateway.service.js
+│   └── user.service.js         # NOVO: identify/authenticate/register
+├── controllers/                # checkout, report, user (só `remove`)
+├── routes/                     # index, checkout, admin, user
+├── middlewares/                # auth, errorHandler
+├── validators/
+│   ├── integer.js              # NOVO: parseSafeInt compartilhado
+│   └── checkout / pagination / user
+└── utils/                      # logger, password, token
+```
+
+## Findings Resolved
+- Misplaced Responsibility (AP-19) → `identify/authenticate/register` saíram do `UserController` para `services/user.service.js`. `CheckoutController` recebe `userService` e não depende mais de outro controller. `UserController` ficou só com `remove`.
+- Duplicated Logic (AP-14) → o parse de inteiro está em `validators/integer.js` (`parseSafeInt`), usado por `parseCourseId`, `parseUserId` e `parseOptionalInt`.
+- Magic Numbers and Strings (AP-22) → `'Bad Request'`, `'Forbidden'`, a mensagem do DELETE e as demais mensagens foram para `constants.js`. Os tamanhos viraram `SALT_BYTES`, `NEW_USER_PASSWORD_BYTES` e `SECRET_KEY_BYTES`. O texto das respostas não mudou.
+- Poor Naming (AP-23) → a coluna e o campo `pass` viraram `password_hash`. O schema é criado no boot, então não há migração. Os campos de request (`usr`, `eml`, `pwd`, `c_id`) ficam, pois fazem parte do contrato.
+
+## Intentional Behavior Changes
+- `c_id` enviado como array (ex.: `[1]`) e `limit[]=1` na query agora devolvem 400 `Bad Request`. Antes o `limit[]=1` era aceito por coerção de tipo. É correção de validação (AP-15).
+- `limit`/`offset`/`students_*` acima do inteiro seguro do JS (maiores que 2^53−1) agora devolvem 400. Eu não rodei o caso para ver o que o código antigo fazia com eles.
+- Fora isso: none. Com `X-Admin-Token`, anônimo e Bearer, status e corpos são idênticos ao baseline do HEAD.
+
+## Validation
+  ✓ Application boots without errors (log sem Error/Traceback/Deprecation; só o aviso esperado de senhas de dev)
+  ✓ All endpoints respond (16/16 match baseline status codes, nos 3 modos: admin, anônimo e Bearer)
+  ✓ Response bodies match baseline except intentional changes (diff idêntico, normalizando só o token)
+  ✓ Zero catalog anti-patterns remaining (re-scan: sem console.*/eval/SQL concatenado/CORS aberto/literais soltos; o único hit é `IN (${marks})` em `report.model.js`, que gera só `?`, com valores em parâmetros)
+================================
+
+Outras verificações que rodei:
+- **Concorrência:** 20 checkouts simultâneos no curso 1 deram 21 alunos e receita 20937 (997 × 21), consistente.
+- **Anônimo:** report e DELETE devolveram 403; checkout, que é público, igual ao baseline.
+- **Bearer:** o próprio id é permitido (200) e o de outro usuário dá 403.
+- **Limpeza:** nenhum servidor ficou escutando e apaguei os arquivos temporários.
+
+Não há testes automatizados no projeto. A validação foi o smoke de 16 chamadas por modo mais os casos de borda acima. Não rodei o caso de produção sem as senhas de seed (`APP_ENV=production`), porque essa parte do código não foi alterada.
+
+O texto do DELETE continua dizendo que "as matrículas e pagamentos ficaram sujos no banco", embora o `ON DELETE CASCADE` já os apague. Mantive o texto porque o contrato exige o mesmo corpo de resposta. Vale decidir se você quer corrigir essa mensagem.
+
+Não fiz commit: as alterações estão no working tree (14 arquivos modificados, 2 novos).

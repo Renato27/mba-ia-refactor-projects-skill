@@ -1,9 +1,12 @@
+import logging
 import sqlite3
 
 from flask import current_app, g
 
-from database.schema import SCHEMA
+from database.schema import SCHEMA, UNIQUE_EMAIL_INDEX
 from database.seed import seed
+
+log = logging.getLogger(__name__)
 
 
 def get_db():
@@ -26,5 +29,10 @@ def init_db(seed_passwords):
     with db:
         for statement in SCHEMA:
             db.execute(statement)
+    try:
+        with db:
+            db.execute(UNIQUE_EMAIL_INDEX)
+    except sqlite3.IntegrityError:
+        log.warning("usuarios.email has duplicates; unique index not created until they are resolved")
     if db.execute("SELECT COUNT(*) FROM produtos").fetchone()[0] == 0:
         seed(db, seed_passwords)

@@ -1,3 +1,7 @@
+import sqlite3
+
+from errors import ConflictError
+
 PUBLIC_COLUMNS = "id, nome, email, tipo, criado_em"
 
 
@@ -21,11 +25,14 @@ class UserModel:
 
     def create(self, nome, email, senha_hash, tipo):
         db = self._db()
-        with db:
-            cur = db.execute(
-                "INSERT INTO usuarios (nome, email, senha, tipo) VALUES (?, ?, ?, ?)",
-                (nome, email, senha_hash, tipo),
-            )
+        try:
+            with db:
+                cur = db.execute(
+                    "INSERT INTO usuarios (nome, email, senha, tipo) VALUES (?, ?, ?, ?)",
+                    (nome, email, senha_hash, tipo),
+                )
+        except sqlite3.IntegrityError as exc:  # unique email index: lost a race with a concurrent signup
+            raise ConflictError("Email já cadastrado") from exc
         return cur.lastrowid
 
     def update_password_hash(self, usuario_id, senha_hash):

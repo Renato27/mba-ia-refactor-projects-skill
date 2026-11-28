@@ -1,9 +1,12 @@
 const { ValidationError } = require('../errors');
+const { ERROR_MESSAGES } = require('../constants');
+const { parseSafeInt } = require('./integer');
 
 function parseOptionalInt(value) {
     if (value === undefined) return undefined;
-    if (!/^\d+$/.test(value)) throw new ValidationError('Bad Request');
-    return Number(value);
+    const parsed = parseSafeInt(value);
+    if (parsed === null) throw new ValidationError(ERROR_MESSAGES.BAD_REQUEST);
+    return parsed;
 }
 
 const pageLimit = (value, defaultLimit, maxLimit) => Math.min(value === undefined ? defaultLimit : value, maxLimit);

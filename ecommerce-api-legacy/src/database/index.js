@@ -64,7 +64,7 @@ class Database {
 
 async function initSchema(db, { seedPassword }) {
     await db.run('PRAGMA foreign_keys = ON');
-    await db.run('CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT, email TEXT, pass TEXT)');
+    await db.run('CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT, email TEXT UNIQUE, password_hash TEXT)');
     await db.run('CREATE TABLE courses (id INTEGER PRIMARY KEY, title TEXT, price REAL, active INTEGER)');
     await db.run(`CREATE TABLE enrollments (
         id INTEGER PRIMARY KEY,
@@ -87,7 +87,7 @@ async function initSchema(db, { seedPassword }) {
 
     // Usuário demo (e sua matrícula) só existe com senha explícita ou fora de produção.
     if (!seedPassword) return;
-    const { lastID: userId } = await db.run('INSERT INTO users (name, email, pass) VALUES (?, ?, ?)',
+    const { lastID: userId } = await db.run('INSERT INTO users (name, email, password_hash) VALUES (?, ?, ?)',
         [SEED_USER.name, SEED_USER.email, await hashPassword(seedPassword)]);
     const { lastID: enrollmentId } = await db.run(
         'INSERT INTO enrollments (user_id, course_id) VALUES (?, ?)', [userId, courseIds[0]]);

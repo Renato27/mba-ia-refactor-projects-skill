@@ -1,0 +1,67 @@
+```
+================================
+PHASE 3: REFACTORING COMPLETE
+================================
+## New Project Structure
+code-smells-project/
+├── app.py                 # create_app, registra IdConverter, blueprints e handlers
+├── constants.py           # + SQLITE_INT_MAX
+├── errors.py
+├── config/settings.py
+├── database/
+│   ├── connection.py      # init_db cria o índice UNIQUE de email com tolerância a duplicatas legadas
+│   ├── schema.py          # + UNIQUE_EMAIL_INDEX
+│   └── seed.py            # seed de usuários idempotente por email
+├── models/                # SQL somente aqui
+│   └── user_model.py      # create() traduz IntegrityError em ConflictError
+├── controllers/           # order_controller sem logs-stub
+├── validators/
+│   ├── common.py          # is_id, PageLimits com teto de offset, require_body(not_object_message)
+│   ├── order_validator.py # ids com faixa de INTEGER
+│   └── product_validator.py # descricao validada, reaproveita require_body
+├── views/
+│   ├── responses.py       # NOVO: success() (envelope único) + IdConverter (<id:...>)
+│   ├── pagination.py
+│   └── *_views.py         # usam success() e <id:...>
+├── middlewares/ (auth, error_handler)
+└── utils/security.py
+
+## Findings Resolved
+- Non-atomic multi-step writes (AP-10) → índice UNIQUE em `usuarios.email` (criado só se não houver duplicatas, com warning), `create()` mapeia IntegrityError para 409, seed de usuários com `INSERT ... WHERE NOT EXISTS` (T-09, T-16).
+- Missing Input Validation, descricao (AP-15) → `descricao` precisa ser string (ou null, como antes) (T-11).
+- Missing Input Validation, inteiros de 64 bits (AP-15) → `is_id` para `usuario_id`/`produto_id`, teto no `offset`, conversor `<id:...>` nos paths (T-11).
+- Duplicated Logic (AP-14) → `success()` substitui o envelope montado à mão em 18 pontos. `validate_product` usa `require_body` (T-11).
+- Dead code / log stubs (AP-24) → removidos os logs que descreviam notificações e devolução de estoque inexistentes. O log do fato ficou (T-14).
+- Código só de remediação, marcado ✓: verificação de hash legado em `verify_password`, senhas demo só fora de produção, `/admin/query` atrás de `X-Admin-Token`.
+
+## Intentional Behavior Changes
+Todos vêm de correções de validação (AP-15), exceto o último item:
+- POST /produtos com `descricao` não-string: 500 → 400 "Descrição inválida".
+- POST /pedidos com `usuario_id` acima de 64 bits (admin): 500 → 400 "Usuario ID inválido". Com Bearer: 403 → 400, porque a validação roda antes da checagem de dono.
+- GET /pedidos?offset=<acima de 64 bits>: 500 → 400 "Paginação inválida".
+- GET /produtos/<id acima de 64 bits> e GET /pedidos/usuario/<id acima de 64 bits>: 500/401/403 → 404 (a rota deixa de casar). Para anônimo, o 401 vira 404 só nesse id absurdo.
+- Cadastro concorrente com o mesmo email: um 201 e os demais 409, sem duplicata (antes era possível duplicar).
+- Seed de usuários não duplica mais em reinício com `produtos` vazio.
+- GET /produtos/abc (rota não casada): status 404 igual, corpo HTML → `{"erro": ...}` em JSON. Isso vem do `error_handler.py` já alterado na working tree antes desta execução, não de uma mudança desta rodada.
+
+## Validation
+  ✓ Application boots without errors
+  ✓ All endpoints respond (59/59 requisições por modo, rodadas em admin, anônimo e Bearer. Status iguais ao baseline do HEAD exceto os itens listados acima: admin 54/59, anônimo 57/59, Bearer 56/59)
+  ✓ Response bodies match baseline except intentional changes
+  ✓ Zero catalog anti-patterns remaining (scan dos sinais AP-01, 02, 04, 05, 08, 11, 12, 16, 17 e 21: 0 ocorrências)
+================================
+```
+
+Detalhes da validação:
+- **Baseline:** HEAD extraído com `git archive` e rodado com o mesmo script nos três modos. Cada modo usou um banco novo e uma porta livre.
+- **Concorrência:**
+  - 20 cadastros simultâneos do mesmo email deram 1×201 e 19×409.
+  - 20 pedidos simultâneos de 10 unidades de um produto com estoque 100 deram 10×201 e 10×400. O estoque ficou em 0, com 10 pedidos e 10 itens.
+- **Seed:** reiniciar com `produtos` vazio manteve 3 usuários.
+- **Banco legado:** um banco com email duplicado sobe com warning e responde 200 no `/health`.
+- **Logs:** só aparece um traceback nos logs do app refatorado, de `/admin/query` com tabela inexistente. É o mesmo 500 do baseline e foi preservado.
+- **Limpeza:** servidores parados por PID, nenhum listener restante e temporários removidos. Não fiz commit.
+
+Dois pontos para você saber:
+- O scan de catálogo cobriu os sinais do `validation/catalog_scan.sh`, não todas as 25 entradas por grep. As outras (AP-03, 07, 09, 13, 14, 19 e outras) foram checadas por leitura.
+- Não rodei linter de imports não usados, porque o pyflakes não está instalado. Só conferi pela leitura e pelo boot.

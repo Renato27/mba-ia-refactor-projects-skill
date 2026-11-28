@@ -1,5 +1,6 @@
-from constants import (ORDER_STATUS_APPROVED, ORDER_STATUS_CANCELED, ORDER_STATUS_PENDING,
+from constants import (MONEY_DECIMALS, ORDER_STATUS_APPROVED, ORDER_STATUS_CANCELED, ORDER_STATUS_PENDING,
                        SALES_DISCOUNT_TIERS, UNKNOWN_PRODUCT_NAME)
+from models.product_model import ACTIVE
 
 ORDERS_WITH_ITEMS = """
     SELECT p.id, p.usuario_id, p.status, p.total, p.criado_em,
@@ -34,7 +35,7 @@ class OrderModel:
         ids = sorted({item["produto_id"] for item in itens})
         marks = ",".join("?" * len(ids))  # placeholders only, values are bound
         produtos = {r["id"]: r for r in db.execute(
-            f"SELECT * FROM produtos WHERE id IN ({marks}) AND COALESCE(ativo, 1) = 1", ids)}
+            f"SELECT * FROM produtos WHERE id IN ({marks}) AND {ACTIVE}", ids)}
 
         restante = {pid: p["estoque"] for pid, p in produtos.items()}
         total = 0
@@ -117,11 +118,11 @@ class OrderModel:
 
         return {
             "total_pedidos": total_pedidos,
-            "faturamento_bruto": round(faturamento, 2),
-            "desconto_aplicavel": round(desconto, 2),
-            "faturamento_liquido": round(faturamento - desconto, 2),
+            "faturamento_bruto": round(faturamento, MONEY_DECIMALS),
+            "desconto_aplicavel": round(desconto, MONEY_DECIMALS),
+            "faturamento_liquido": round(faturamento - desconto, MONEY_DECIMALS),
             "pedidos_pendentes": pendentes or 0,
             "pedidos_aprovados": aprovados or 0,
             "pedidos_cancelados": cancelados or 0,
-            "ticket_medio": round(faturamento / total_pedidos, 2) if total_pedidos > 0 else 0,
+            "ticket_medio": round(faturamento / total_pedidos, MONEY_DECIMALS) if total_pedidos > 0 else 0,
         }

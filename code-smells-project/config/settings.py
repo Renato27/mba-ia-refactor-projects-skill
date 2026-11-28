@@ -2,8 +2,8 @@ import logging
 import os
 import secrets
 
-from constants import (DEFAULT_ENVIRONMENT, DEFAULT_PAGE_SIZE, DEFAULT_TOKEN_TTL_SECONDS, MAX_PAGE_SIZE,
-                       PRODUCTION_ENVIRONMENTS)
+from constants import (DEFAULT_DATABASE_PATH, DEFAULT_ENVIRONMENT, DEFAULT_HOST, DEFAULT_PAGE_SIZE, DEFAULT_PORT,
+                       DEFAULT_TOKEN_TTL_SECONDS, MAX_PAGE_SIZE, MAX_REQUEST_BYTES, PRODUCTION_ENVIRONMENTS)
 
 log = logging.getLogger(__name__)
 
@@ -17,14 +17,15 @@ SEED_PASSWORDS = {
 
 class Settings:
     def __init__(self, env=os.environ):
-        self.port = int(env.get("PORT", 5000))
-        self.host = env.get("HOST", "127.0.0.1")
+        self.port = int(env.get("PORT", DEFAULT_PORT))
+        self.host = env.get("HOST", DEFAULT_HOST)
         self.debug = env.get("APP_DEBUG", "false").lower() == "true"
-        self.database_path = env.get("DATABASE_PATH", "loja.db")
+        self.database_path = env.get("DATABASE_PATH", DEFAULT_DATABASE_PATH)
         self.environment = env.get("APP_ENV", DEFAULT_ENVIRONMENT)
         self.is_production = self.environment.lower() in PRODUCTION_ENVIRONMENTS
         # No cross-origin access unless origins are listed explicitly.
         self.cors_origins = [o.strip() for o in env.get("CORS_ORIGINS", "").split(",") if o.strip()]
+        self.max_request_bytes = int(env.get("MAX_REQUEST_BYTES", MAX_REQUEST_BYTES))
         self.admin_token = env.get("ADMIN_TOKEN")  # None disables the admin token
         self.token_ttl = int(env.get("TOKEN_TTL_SECONDS", DEFAULT_TOKEN_TTL_SECONDS))
         self.page_size = int(env.get("DEFAULT_PAGE_SIZE", DEFAULT_PAGE_SIZE))

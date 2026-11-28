@@ -1,7 +1,6 @@
 import logging
 
 from errors import NotFoundError
-from validators.common import parse_pagination
 from validators.product_validator import parse_price_filter, validate_product
 
 log = logging.getLogger(__name__)
@@ -13,7 +12,7 @@ class ProductController:
         self.page_limits = page_limits
 
     def list(self, limit, offset):
-        produtos = self.products.list_all(*parse_pagination(limit, offset, self.page_limits))
+        produtos = self.products.list_all(*self.page_limits.parse(limit, offset))
         log.info("Listando %d produtos", len(produtos))
         return produtos
 
@@ -24,7 +23,7 @@ class ProductController:
         return produto
 
     def create(self, dados):
-        campos = validate_product(dados, creating=True)
+        campos = validate_product(dados)
         produto_id = self.products.create(**campos)
         log.info("Produto criado com ID: %s", produto_id)
         return produto_id
@@ -32,7 +31,7 @@ class ProductController:
     def update(self, produto_id, dados):
         if not self.products.get(produto_id):
             raise NotFoundError("Produto não encontrado")
-        self.products.update(produto_id, **validate_product(dados, creating=False))
+        self.products.update(produto_id, **validate_product(dados))
 
     def delete(self, produto_id):
         if not self.products.get(produto_id):
@@ -43,4 +42,4 @@ class ProductController:
     def search(self, termo, categoria, preco_min, preco_max, limit, offset):
         return self.products.search(
             termo, categoria, parse_price_filter(preco_min), parse_price_filter(preco_max),
-            *parse_pagination(limit, offset, self.page_limits))
+            *self.page_limits.parse(limit, offset))

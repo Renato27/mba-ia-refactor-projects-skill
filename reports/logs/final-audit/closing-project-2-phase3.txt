@@ -1,0 +1,36 @@
+Apliquei os dois ajustes, mas **não consegui rodar a validação**. O modo atual (don't ask) nega o Bash e o MCP codebase-memory, e o Grep ficou indisponível. Sem Bash não dá para subir o app, rodar curl nem comparar com o baseline do HEAD. Marquei como ✗ tudo o que dependia de execução. Nenhum commit foi feito.
+
+================================
+PHASE 3: REFACTORING COMPLETE
+================================
+## New Project Structure
+Não mudou. O projeto já estava em MVC e só recebeu edições pontuais.
+```
+src/
+├── app.js                  entry point (npm start), sem mudança
+├── createApp.js            composition root, sem mudança
+├── constants.js            + MS_PER_SECOND
+├── config/index.js         + DEFAULT_PORT, DEFAULT_HOST
+├── database/index.js       users.email agora UNIQUE
+├── utils/token.js          usa MS_PER_SECOND
+└── (controllers, services, models, routes, validators, middlewares: sem mudança)
+```
+
+## Findings Resolved
+- Orphaned data / integridade referencial (AP-18) → `src/database/index.js:67`: `email TEXT UNIQUE`. O tratamento da corrida em `UserService.register` continua. Se o INSERT violar a restrição, vira `AppError('Erro ao criar usuário')`, como antes.
+- Magic Numbers (AP-22) → `1000` virou `MS_PER_SECOND` em `src/constants.js`, usada em `src/utils/token.js`. A porta `3000` e o host `'127.0.0.1'` viraram `DEFAULT_PORT` e `DEFAULT_HOST` em `src/config/index.js`. Os valores não mudaram.
+
+## Intentional Behavior Changes
+- Um e-mail duplicado inserido direto no banco passa a ser rejeitado pelo schema. Os fluxos válidos do checkout não são afetados, porque o `findByEmail` dentro da transação já impedia a duplicata. Isso é correção de integridade de dados.
+- Não houve nenhuma outra mudança de contrato. Não rodei o diff contra o baseline, então não confirmei isso por execução.
+
+## Validation
+  ✗ Application boots without errors (não executado: Bash negado)
+  ✗ All endpoints respond (não executado: sem baseline do HEAD nem smoke com X-Admin-Token, anônimo e Bearer)
+  ✗ Response bodies match baseline except intentional changes (não executado, mesmo motivo)
+  ✗ Zero catalog anti-patterns remaining (re-scan com grep não executado; só reli as linhas editadas)
+================================
+
+Para fechar a validação, libere o Bash (por exemplo `--permission-mode acceptEdits` ou uma regra de permissão para `node`, `curl` e `kill`) e me peça de novo. Daí eu rodo o baseline no HEAD com `git stash` ou worktree, depois o app editado, e comparo os três cenários de autenticação.
+
+Risco principal: `UNIQUE` em `email` é a única mudança com efeito em runtime, e é pequena. Não testei o boot, então um erro de sintaxe no SQL ainda não foi descartado por execução.

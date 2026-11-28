@@ -3,11 +3,15 @@ const crypto = require('node:crypto');
 // Senhas demo: fixtures de desenvolvimento, usadas só fora de produção e só sem a env correspondente.
 const DEV_SEED_PASSWORD = '123';
 const DEV_NEW_USER_PASSWORD = '123456';
+const DEFAULT_PORT = 3000;
+const DEFAULT_HOST = '127.0.0.1';
 const DEFAULT_PAGE_SIZE = 100;
 const MAX_PAGE_SIZE = 500;
 const DEFAULT_STUDENTS_PAGE_SIZE = 1000;
 const MAX_STUDENTS_PAGE_SIZE = 5000;
 const DEFAULT_TOKEN_TTL_SECONDS = 3600;
+const NEW_USER_PASSWORD_BYTES = 16;
+const SECRET_KEY_BYTES = 32;
 
 const randomSecret = (bytes) => crypto.randomBytes(bytes).toString('hex');
 
@@ -17,17 +21,17 @@ function loadConfig(env = process.env) {
 
     return {
         production,
-        port: Number(env.PORT) || 3000,
-        host: env.HOST || '127.0.0.1',
+        port: Number(env.PORT) || DEFAULT_PORT,
+        host: env.HOST || DEFAULT_HOST,
         databasePath: env.DATABASE_PATH || ':memory:',
         // Sem ADMIN_TOKEN os endpoints administrativos ficam desabilitados (403).
         adminToken: env.ADMIN_TOKEN || null,
         // Em produção sem SEED_USER_PASSWORD o usuário demo não é criado.
         seedPassword: env.SEED_USER_PASSWORD || devFallback(DEV_SEED_PASSWORD),
         // Em produção sem a env, contas registradas sem senha recebem uma senha aleatória irrecuperável.
-        newUserPassword: env.NEW_USER_DEFAULT_PASSWORD || devFallback(DEV_NEW_USER_PASSWORD) || randomSecret(16),
+        newUserPassword: env.NEW_USER_DEFAULT_PASSWORD || devFallback(DEV_NEW_USER_PASSWORD) || randomSecret(NEW_USER_PASSWORD_BYTES),
         usingDevPasswords: !production && !(env.SEED_USER_PASSWORD && env.NEW_USER_DEFAULT_PASSWORD),
-        secretKey: env.SECRET_KEY || randomSecret(32),
+        secretKey: env.SECRET_KEY || randomSecret(SECRET_KEY_BYTES),
         secretKeyGenerated: !env.SECRET_KEY,
         tokenTtlSeconds: Number(env.TOKEN_TTL_SECONDS) || DEFAULT_TOKEN_TTL_SECONDS,
         pagination: {
