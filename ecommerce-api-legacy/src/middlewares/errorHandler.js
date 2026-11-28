@@ -1,0 +1,16 @@
+const { AppError } = require('../errors');
+const logger = require('../utils/logger');
+
+const asyncHandler = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
+
+// Mantém o formato original: corpo de texto puro com o status da falha.
+function errorHandler(err, req, res, next) {
+    if (res.headersSent) return next(err);
+    if (err instanceof AppError) return res.status(err.status).send(err.message);
+    // Erros 4xx de middlewares do Express (ex.: JSON inválido) seguem o handler padrão do Express.
+    if (err.status && err.status < 500) return next(err);
+    logger.error(err.stack || String(err));
+    return res.status(500).send('Erro interno');
+}
+
+module.exports = { errorHandler, asyncHandler };

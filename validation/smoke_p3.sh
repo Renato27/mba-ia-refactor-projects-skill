@@ -1,5 +1,5 @@
 BASE=${1:-http://localhost:5103}
-c(){ out=$(curl -s -w "\n%{http_code}" -X $1 -H "Content-Type: application/json" ${3:+-d "$3"} "$BASE$2"); printf "%s %s %s\n%s\n" "$(tail -n1 <<<"$out")" "$1" "$2" "$(sed '$d' <<<"$out" | tr -d "\n")"; }
+c(){ out=$(curl -s -w "\n%{http_code}" -X $1 -H "Content-Type: application/json" ${TOKEN:+-H "X-Admin-Token: $TOKEN"} ${3:+-d "$3"} "$BASE$2"); printf "%s %s %s\n%s\n" "$(tail -n1 <<<"$out")" "$1" "$2" "$(sed '$d' <<<"$out" | tr -d "\n")"; }
 c GET /; c GET /health; c GET /tasks; c GET /tasks/1; c GET /tasks/999; c GET "/tasks/search?q=login"; c GET /tasks/stats
 c POST /tasks '{"title":"Nova task","priority":2,"user_id":1,"category_id":1,"due_date":"2026-12-01","tags":["a","b"]}'; c POST /tasks '{"title":"ab"}'
 c PUT /tasks/11 '{"status":"done"}'; c DELETE /tasks/11

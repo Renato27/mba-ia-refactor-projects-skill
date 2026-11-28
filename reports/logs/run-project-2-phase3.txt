@@ -1,0 +1,63 @@
+```
+================================
+PHASE 3: REFACTORING COMPLETE
+================================
+## New Project Structure
+src/
+  app.js                    # launcher fino (npm start): config → DB → createApp → listen
+  createApp.js              # composition root: monta models, services, controllers, rotas e error handler
+  config/index.js           # config via env (PORT, DATABASE_PATH, ADMIN_TOKEN, SEED_USER_PASSWORD)
+  constants.js              # status de pagamento, prefixo de cartão aprovado, senha padrão
+  errors.js                 # AppError + Validation/Unauthorized/Forbidden/NotFound
+  database/index.js         # Database (run/get/all/transaction) + schema com FKs + seed
+  models/                   # user, course, enrollment (query com JOIN), payment, auditLog; todo o SQL fica aqui
+  services/paymentGateway.service.js   # regra de aprovação do cartão
+  controllers/              # checkout, report, user (casos de uso)
+  validators/               # checkout e paginação
+  routes/                   # checkout, admin, user + index (mesmas URLs /api/...)
+  middlewares/              # errorHandler + asyncHandler, requireAdminToken
+  utils/                    # logger, password (scrypt)
+.env.example
+(removidos: src/AppManager.js, src/utils.js)
+
+## Findings Resolved
+- Hardcoded Credentials (AP-01) → tudo vem de env; segredos não usados (dbUser/dbPass/smtpUser/gateway key) foram removidos
+- God Class (AP-03) → separado em database, models, services, controllers, routes
+- Insecure Password Storage (AP-04) → scrypt com salt (`utils/password.js`); seed hasheado na inserção
+- Sensitive Data Exposure (AP-05) → o log mostra só os 4 últimos dígitos do cartão e nenhuma chave
+- Unauthenticated Admin Endpoints (AP-06) → `X-Admin-Token` comparado em tempo constante; sem `ADMIN_TOKEN` → 403
+- Business Logic in Controllers (AP-07) → rotas só mapeiam request/response
+- Global Mutable State (AP-08) → cache global write-only e `totalRevenue` removidos
+- Tight Coupling (AP-09) → DB criado no launcher e injetado via `createApp`
+- Non-Atomic Writes / Callback Pyramid (AP-10) → async/await; enrollment + payment em transação
+- Insecure Runtime Config (AP-11) → `PORT` por env (default 3000)
+- Missing Authorization (AP-12) → senha verificada para e-mail já existente
+- N+1 (AP-13) → uma consulta com JOIN
+- Missing Validation (AP-15) → `card`/`usr`/`eml` precisam ser string (antes `card` numérico derrubava o processo)
+- No Central Error Handler (AP-16) → `errorHandler`, mantendo corpos de texto e status originais
+- Orphaned Data (AP-18) → FKs com `ON DELETE CASCADE` + `PRAGMA foreign_keys=ON`
+- Missing Pagination (AP-20) → `?limit=&offset=` opcionais (sem eles retorna tudo)
+- AP-21/22/23/24 → logger, constantes nomeadas, nomes de domínio, código morto removido
+- Não resolvido: nenhum. Observação: a senha padrão '123456' de novos usuários sem `pwd` foi mantida como constante nomeada (comportamento original).
+
+## Intentional Behavior Changes
+- GET /api/admin/financial-report e DELETE /api/users/:id exigem `X-Admin-Token`; sem ele ou sem `ADMIN_TOKEN` configurado → 403 "Forbidden" (AP-06).
+- POST /api/checkout com e-mail já cadastrado exige `pwd` correta; ausente ou errada → 401 "Credenciais inválidas" (AP-12). No baseline era 200 sem senha. Observado em 2 casos do smoke.
+- Senhas armazenadas com scrypt; o login seed (leonan@fullcycle.com.br / `123`) continua funcionando. Não há migração de hash legado porque o banco é em memória e recriado a cada boot, então nunca existem linhas no formato antigo.
+- DELETE /api/users/:id agora remove matrículas e pagamentos em cascata, então o relatório não mostra mais 'Unknown'. O texto da resposta foi mantido literalmente, embora agora seja impreciso.
+- A ordem do relatório agora é por id de curso e de matrícula. No original dependia da ordem de conclusão dos callbacks (não determinística).
+- `card` não string retorna 400 "Bad Request" (antes derrubava o processo).
+
+## Validation
+  ✓ Application boots without errors
+  ✓ All endpoints respond (11/11 status codes do smoke; 9 iguais ao baseline, 2 divergem só pela mudança intencional AP-12: 401 em vez de 200)
+  ✓ Response bodies match baseline except intentional changes
+  ✓ Zero catalog anti-patterns remaining (leftover justificado: constante '123456')
+================================
+```
+
+**Não verificado ou deixado de fora:**
+- Não testei carga concorrente. A conexão SQLite é única, então consultas de outras requisições podem cair dentro de uma transação aberta (há um comentário `shortcut:` no código).
+- Fiz a execução diretamente, sem delegar ao Sonnet, porque o projeto é pequeno.
+- Não há commit. Os arquivos antigos aparecem como deletados e os novos como não rastreados no `git status`.
+- Atualizei `api.http` e o README com o header `X-Admin-Token` e `.env.example`.

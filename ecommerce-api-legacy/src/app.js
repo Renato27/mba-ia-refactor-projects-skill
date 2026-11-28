@@ -1,14 +1,21 @@
-const express = require('express');
-const AppManager = require('./AppManager');
-const { config } = require('./utils');
+const { loadConfig } = require('./config');
+const { Database, initSchema } = require('./database');
+const createApp = require('./createApp');
+const logger = require('./utils/logger');
 
-const app = express();
-app.use(express.json());
+async function main() {
+    const config = loadConfig();
+    const db = new Database(config.databasePath);
+    await initSchema(db, config);
 
-const manager = new AppManager();
-manager.initDb();
-manager.setupRoutes(app);
+    if (!config.adminToken) logger.warn('ADMIN_TOKEN não definido: endpoints administrativos desabilitados');
 
-app.listen(config.port, () => {
-    console.log(`Frankenstein LMS rodando na porta ${config.port}...`);
+    createApp({ config, db }).listen(config.port, () => {
+        logger.info(`Frankenstein LMS rodando na porta ${config.port}...`);
+    });
+}
+
+main().catch((err) => {
+    logger.error(err.stack || String(err));
+    process.exit(1);
 });

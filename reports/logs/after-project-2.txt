@@ -1,0 +1,14 @@
+200 POST /api/checkout
+{"msg":"Sucesso","enrollment_id":2}
+400 POST /api/checkout
+Pagamento recusado
+400 POST /api/checkout
+Bad Request
+404 POST /api/checkout
+Curso não encontrado
+403 GET /api/admin/financial-report
+Forbidden
+403 DELETE /api/users/1
+Forbidden
+403 GET /api/admin/financial-report
+Forbidden
