@@ -291,3 +291,36 @@ Recommendation: Extrair `MS_PER_SECOND` em `src/constants.js`, e `DEFAULT_PORT` 
 Total: 2 findings
 ================================
 ```
+
+### 5ª rodada
+
+```
+================================
+ARCHITECTURE AUDIT REPORT
+================================
+Project: ecommerce-api-legacy
+Stack:   Node.js + Express 4.18 (SQLite)
+Files:   30 analyzed | ~752 lines of code
+
+## Summary
+CRITICAL: 0 | HIGH: 0 | MEDIUM: 1 | LOW: 1
+Deprecated APIs: none found
+
+## Findings
+
+### [MEDIUM] Misplaced Responsibility (AP-19)
+File: src/database/index.js:65-96, src/middlewares/errorHandler.js:6
+Description: `initSchema` no módulo de banco mistura DDL (linhas 66-80) com dados demo de domínio (cursos, usuário, matrícula e pagamento, linhas 82-95). Para isso o módulo importa `hashPassword` de utils e `PAYMENT_STATUS` das constantes de domínio. Além disso, `asyncHandler` (linha 6) está em `errorHandler.js`, embora seja um wrapper de rotas e não trate erros.
+Impact: A camada de infraestrutura passa a conhecer regras e fixtures do domínio. Trocar ou desligar o seed exige editar o módulo de conexão e schema, e quem procura `asyncHandler` não o encontra pelo nome do arquivo.
+Recommendation: Mover o seed para um módulo próprio (`src/database/seed.js`) chamado por `app.js` depois de `initSchema`. Mover `asyncHandler` para `src/middlewares/asyncHandler.js` (T-03).
+
+### [LOW] Magic Numbers (AP-22)
+File: src/services/paymentGateway.service.js:7, src/middlewares/errorHandler.js:13, 15, src/routes/checkout.routes.js:9, src/database/index.js:84, src/models/course.model.js:5
+Description: Literais sem nome: `card.slice(-4)` (quantidade de dígitos do cartão exibidos no log), `err.status < 500` e `res.status(500)`, `res.status(200)`, e a flag `active` escrita como `1` no INSERT de cursos (linha 84) e em `active = 1` na consulta de curso (linha 5).
+Impact: O significado fica implícito. Mudar o número de dígitos mascarados, o limite de erro de servidor ou a convenção da flag exige caçar cada cópia.
+Recommendation: Extrair constantes nomeadas em `src/constants.js`, como `CARD_LOG_DIGITS`, `HTTP_STATUS` e `COURSE_ACTIVE` (T-14).
+
+================================
+Total: 2 findings
+================================
+```

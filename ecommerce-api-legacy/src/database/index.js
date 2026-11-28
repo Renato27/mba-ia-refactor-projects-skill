@@ -1,12 +1,4 @@
 const sqlite3 = require('sqlite3');
-const { PAYMENT_STATUS } = require('../constants');
-const { hashPassword } = require('../utils/password');
-
-const SEED_USER = { name: 'Leonan', email: 'leonan@fullcycle.com.br' };
-const SEED_COURSES = [
-    { title: 'Clean Architecture', price: 997.0 },
-    { title: 'Docker', price: 497.0 },
-];
 
 const execRun = (conn, sql, params) => new Promise((resolve, reject) => {
     conn.run(sql, params, function (err) {
@@ -62,7 +54,7 @@ class Database {
     }
 }
 
-async function initSchema(db, { seedPassword }) {
+async function initSchema(db) {
     await db.run('PRAGMA foreign_keys = ON');
     await db.run('CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT, email TEXT UNIQUE, password_hash TEXT)');
     await db.run('CREATE TABLE courses (id INTEGER PRIMARY KEY, title TEXT, price REAL, active INTEGER)');
@@ -78,21 +70,6 @@ async function initSchema(db, { seedPassword }) {
         status TEXT
     )`);
     await db.run('CREATE TABLE audit_logs (id INTEGER PRIMARY KEY, action TEXT, created_at DATETIME)');
-
-    const courseIds = [];
-    for (const { title, price } of SEED_COURSES) {
-        const { lastID } = await db.run('INSERT INTO courses (title, price, active) VALUES (?, ?, 1)', [title, price]);
-        courseIds.push(lastID);
-    }
-
-    // Usuário demo (e sua matrícula) só existe com senha explícita ou fora de produção.
-    if (!seedPassword) return;
-    const { lastID: userId } = await db.run('INSERT INTO users (name, email, password_hash) VALUES (?, ?, ?)',
-        [SEED_USER.name, SEED_USER.email, await hashPassword(seedPassword)]);
-    const { lastID: enrollmentId } = await db.run(
-        'INSERT INTO enrollments (user_id, course_id) VALUES (?, ?)', [userId, courseIds[0]]);
-    await db.run('INSERT INTO payments (enrollment_id, amount, status) VALUES (?, ?, ?)',
-        [enrollmentId, SEED_COURSES[0].price, PAYMENT_STATUS.PAID]);
 }
 
 module.exports = { Database, initSchema };

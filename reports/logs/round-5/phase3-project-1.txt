@@ -1,0 +1,40 @@
+Os 6 findings foram resolvidos e a validação passou. O único diff contra o baseline é intencional. Não fiz commit.
+
+`python seed.py` e `npm start` não existem neste projeto: não há `seed.py` nem `package.json`. O seed roda no boot, dentro do `init_db`, então só `python app.py` foi validado. Também notei mudanças não commitadas em `ecommerce-api-legacy` e `task-manager-api` que não são minhas, e não mexi nelas. O diretório `/tmp/rv` estava sendo usado por outro processo, então fiz a validação em um diretório temporário próprio.
+
+```
+================================
+PHASE 3: REFACTORING COMPLETE
+================================
+## New Project Structure
+Estrutura mantida (MVC já existente), sem arquivos novos nem removidos:
+app.py                  # composition root / launcher (python app.py)
+config/settings.py      # Settings via env (agora usa SECRET_KEY_BYTES)
+constants.py            # + FAILED, SECRET_KEY_BYTES
+controllers/            # order_controller agora aplica a regra de desconto; product_controller com _require
+models/                 # order_model só agrega e lança erros tipados; product_model.delete atômico
+views/ validators/ middlewares/ database/ utils/ errors.py   # sem mudança estrutural
+
+## Findings Resolved
+- Non-atomic writes (AP-10) → ProductModel.delete abre BEGIN IMMEDIATE antes de checar e apagar/desativar. Corrida de delete contra pedidos testada, sem 500.
+- Missing input validation (AP-15) → SystemController.run_query rejeita `sql` não string com 400 "Query inválida".
+- Misplaced responsibility (AP-19) → faixas de desconto movidas para o OrderController. O model expõe `sales_totals()` com os agregados. OrderModel.create levanta ValidationError em vez de devolver dicts {"erro"}. Mesmos status e corpo.
+- Duplicated logic (AP-14) → helper `_require` no ProductController, que mantém o extra {"sucesso": false} só no GET.
+- Magic numbers (AP-22) → constantes FAILED e SECRET_KEY_BYTES.
+- Poor naming (AP-23) → `list` renomeado para `list_all` em ProductController e UserController, com as views atualizadas.
+
+## Intentional Behavior Changes
+- POST /admin/query com `sql` não string ({"sql": 5}): era 500 "Erro interno do servidor", agora 400 {"erro": "Query inválida"}. É correção de validação (AP-15). Nenhuma outra mudança.
+
+## Validation
+  ✓ Application boots without errors (python app.py, sem Traceback no boot; o único traceback do log é o erro esperado de SQL inválido em /admin/query)
+  ✓ All endpoints respond (53/53 chamadas com X-Admin-Token, anônimo e Bearer de usuário batem em status com o baseline, exceto a mudança intencional acima)
+  ✓ Response bodies match baseline except intentional changes (diff normalizando timestamps e tokens; anônimo e Bearer idênticos, admin com 1 diff intencional)
+  ✓ Zero catalog anti-patterns remaining (re-scan por grep e AST: sem print, SQL por f-string, hash fraco, eval, utcnow ou imports não usados; leftovers: nenhum)
+================================
+```
+
+- **Concorrência:** 20 pedidos simultâneos sobre estoque 10 deram 10 com 201, 10 com 400 e estoque final 0. Cinco deletes contra 10 pedidos simultâneos ficaram sem 500.
+- **Limpeza:** apaguei o `loja.db` criado pelo `import app`, removi os temporários e não ficou nenhum processo ouvindo.
+
+Não verifiquei contra um `loja.db` antigo criado pelo código original, porque não abri arquivos de banco. A migração de esquema (FKs) para bancos antigos continua sem teste.

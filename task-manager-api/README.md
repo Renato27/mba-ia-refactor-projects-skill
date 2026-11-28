@@ -14,7 +14,7 @@ A aplicação sobe em `http://localhost:5000`. O `seed.py` popula o banco SQLite
 
 ## Configuração
 
-Variáveis de ambiente (veja `.env.example`): `PORT` (padrão 5000), `HOST` (padrão 127.0.0.1), `APP_DEBUG`, `DATABASE_URL`, `CORS_ORIGINS` (vazio por padrão, sem acesso cross-origin), `DEFAULT_PAGE_SIZE` (100), `MAX_PAGE_SIZE` (500), `SECRET_KEY`, `TOKEN_TTL_SECONDS` (86400), `ADMIN_TOKEN` e `SEED_ADMIN_PASSWORD`, `SEED_USER_PASSWORD`, `SEED_MANAGER_PASSWORD` (senhas do `seed.py`) e `APP_ENV` (padrão `development`). Fora de produção, senhas não definidas usam os logins de demonstração; com `APP_ENV=production` as três são obrigatórias e o seed é cancelado sem elas.
+Variáveis de ambiente (veja `.env.example`): `PORT` (padrão 5000), `HOST` (padrão 127.0.0.1), `APP_DEBUG`, `DATABASE_URL`, `CORS_ORIGINS` (vazio por padrão, sem acesso cross-origin), `DEFAULT_PAGE_SIZE` (100), `MAX_PAGE_SIZE` (500), `SECRET_KEY`, `TOKEN_TTL_SECONDS` (86400), `ADMIN_TOKEN` e `SEED_ADMIN_PASSWORD`, `SEED_USER_PASSWORD`, `SEED_MANAGER_PASSWORD` (senhas do `seed.py`) e `APP_ENV` (padrão `development`). Fora de produção, senhas não definidas usam os logins de demonstração; com `APP_ENV=production` as três são obrigatórias e o seed é cancelado sem elas. Em produção o boot também falha sem `SECRET_KEY`, ou se `SECRET_KEY`/`ADMIN_TOKEN` forem o placeholder `change-me`.
 
 ## Autenticação
 

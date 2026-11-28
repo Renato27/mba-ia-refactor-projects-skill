@@ -1,0 +1,78 @@
+Analisei o projeto só com Read e Grep, porque o Bash foi negado durante a leitura. Não executei nada e não escrevi arquivo algum.
+
+```
+================================
+PHASE 1: PROJECT ANALYSIS
+================================
+Language:      Python (version not declared)
+Framework:     Flask 3.1.1 (flask==3.1.1)
+Dependencies:  flask-cors 5.0.1 (itsdangerous e werkzeug vêm com o Flask; sqlite3 da stdlib)
+Domain:        E-commerce (Produto, Usuário, Pedido, ItemPedido)
+Architecture:  MVC em camadas (app factory, config, controllers, models, views/blueprints, validators, middlewares), vindo de rodadas anteriores do refactor-arch
+Source files:  37 files analyzed (~1207 lines)
+DB tables:     produtos, usuarios, pedidos, itens_pedido (SQLite, loja.db, criado e populado no boot)
+Entry point:   app.py (python app.py, padrão 127.0.0.1:5000, PORT sobrescreve)
+Endpoints:     19 routes
+               GET /, GET /health, POST /admin/reset-db, POST /admin/query,
+               GET /produtos, GET /produtos/busca, GET /produtos/<id>, POST /produtos, PUT /produtos/<id>, DELETE /produtos/<id>,
+               GET /usuarios, GET /usuarios/<id>, POST /usuarios, POST /login,
+               POST /pedidos, GET /pedidos, GET /pedidos/usuario/<id>, PUT /pedidos/<id>/status, GET /relatorios/vendas
+================================
+```
+
+```
+================================
+ARCHITECTURE AUDIT REPORT
+================================
+Project: code-smells-project
+Stack:   Python + Flask 3.1.1
+Files:   37 analyzed | ~1207 lines of code
+
+## Summary
+CRITICAL: 0 | HIGH: 0 | MEDIUM: 4 | LOW: 2
+Deprecated APIs: none found
+
+## Findings
+
+### [MEDIUM] Non-atomic multi-step writes (AP-10)
+File: models/product_model.py:35-44
+Description: ProductModel.delete faz SELECT em itens_pedido e depois DELETE/UPDATE em produtos dentro de `with db:`, sem BEGIN IMMEDIATE. O SELECT não abre transação no sqlite3, então a checagem e a escrita não são atômicas.
+Impact: Se um pedido referenciar o produto entre o SELECT e o DELETE, a FK (PRAGMA foreign_keys = ON) levanta sqlite3.IntegrityError e o cliente recebe 500 genérico, em vez de o produto ser desativado.
+Recommendation: Abrir a transação de escrita antes da checagem (BEGIN IMMEDIATE, como já é feito em OrderModel.create) para que verificar e apagar/desativar sejam um único passo atômico (T-09).
+
+### [MEDIUM] Missing input validation (AP-15)
+File: controllers/system_controller.py:31-35, models/system_model.py:36-46
+Description: run_query só testa se `sql` é truthy. Um valor não string, como {"sql": 5} ou {"sql": ["x"]}, passa e chega a `db.execute(sql)`/`sql.strip()`, que levantam TypeError/AttributeError, e não sqlite3.Error.
+Impact: Entrada inválida vira 500 "Erro interno do servidor" e erro logado, em vez de 400 "Query não informada/inválida". O endpoint já exige o token de admin, então o impacto é só de robustez.
+Recommendation: Validar que `sql` é str não vazia no controller/validator e responder 400 (T-11).
+
+### [MEDIUM] Misplaced responsibility (AP-19)
+File: models/order_model.py:113-117, models/order_model.py:19-31, 45-52, controllers/order_controller.py:18-20
+Description: A regra de negócio das faixas de desconto (SALES_DISCOUNT_TIERS, loop em sales_report) está dentro do model. create devolve erros em banda como dicts {"erro": ...} e o controller os traduz para ValidationError, em vez de o model lançar erros tipados.
+Impact: A regra de desconto não é testável sem banco. O contrato de erro em banda é frágil, porque a ausência da chave "erro" decide o fluxo.
+Recommendation: O model devolve só os agregados (contagem, soma e contagens por status), e o controller aplica as faixas de desconto. Em OrderModel.create, levantar ValidationError/NotFoundError em vez de dict "erro" (T-03, T-07).
+
+### [MEDIUM] Duplicated logic (AP-14)
+File: controllers/product_controller.py:19-23, controllers/product_controller.py:31-34, controllers/product_controller.py:36-40
+Description: O bloco "buscar produto, se não existir lançar NotFoundError('Produto não encontrado')" aparece três vezes (get, update, delete), com a mensagem repetida como literal.
+Impact: Uma mudança na regra ou na mensagem precisa ser feita em três lugares, e as cópias podem divergir (a de get já carrega {"sucesso": False} e as outras não).
+Recommendation: Extrair um helper privado `_require(produto_id)` no controller, com uma única definição, mantendo as chaves de erro de cada rota (T-11).
+
+### [LOW] Magic numbers and strings (AP-22)
+File: controllers/order_controller.py:20, controllers/product_controller.py:22, controllers/user_controller.py:47, config/settings.py:35
+Description: O dict `{"sucesso": False}` é repetido como literal de envelope de erro em três controllers. `secrets.token_hex(32)` usa o literal 32 para o tamanho da chave.
+Impact: O formato do envelope de erro está espalhado e sem nome. O tamanho da chave está escondido num literal.
+Recommendation: Extrair constantes nomeadas em constants.py, como o extra de erro de falha e SECRET_KEY_BYTES (T-14).
+
+### [LOW] Poor naming (AP-23)
+File: controllers/product_controller.py:14, controllers/user_controller.py:18
+Description: Os métodos `list` de ProductController e UserController têm o nome do builtin `list`. Dentro do corpo da classe, o nome passa a apontar para o método.
+Impact: Sombreia o builtin dentro do namespace da classe e confunde quem lê. Qualquer uso de `list(...)` no corpo da classe quebraria.
+Recommendation: Renomear para `list_all` (como já nos models) e atualizar os blueprints (T-14).
+
+================================
+Total: 6 findings
+================================
+```
+
+Phase 2 complete. Proceed with refactoring (Phase 3)? [y/n]

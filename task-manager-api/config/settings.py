@@ -3,7 +3,7 @@ import os
 import secrets
 
 from constants import (DEFAULT_APP_ENV, DEFAULT_DATABASE_URL, DEFAULT_HOST, DEFAULT_PAGE_SIZE, DEFAULT_PORT,
-                       DEFAULT_TOKEN_TTL_SECONDS, MAX_PAGE_SIZE, PRODUCTION_ENV)
+                       DEFAULT_TOKEN_TTL_SECONDS, MAX_PAGE_SIZE, PLACEHOLDER_SECRET, PRODUCTION_ENV)
 
 log = logging.getLogger(__name__)
 
@@ -26,8 +26,17 @@ class Settings:
         # Without ADMIN_TOKEN the admin-token credential is disabled (user tokens still work).
         self.admin_token = env.get('ADMIN_TOKEN') or None
         self.secret_key = env.get('SECRET_KEY')
+        if self.is_production:
+            self._require_real_secrets()
         if not self.secret_key:
             self.secret_key = secrets.token_hex(32)
             log.warning('SECRET_KEY not set; using a random per-process key')
         if not self.admin_token:
             log.warning('ADMIN_TOKEN not set; the admin token credential is disabled')
+
+    def _require_real_secrets(self):
+        """Production must sign tokens with one stable key shared by every worker, and never with the example values."""
+        if not self.secret_key:
+            raise RuntimeError('SECRET_KEY é obrigatória quando APP_ENV=production')
+        if PLACEHOLDER_SECRET in (self.secret_key, self.admin_token):
+            raise RuntimeError(f'SECRET_KEY e ADMIN_TOKEN não podem ser "{PLACEHOLDER_SECRET}" em produção')

@@ -1,0 +1,67 @@
+================================
+PHASE 1: PROJECT ANALYSIS
+================================
+Language:      Python (versão não declarada)
+Framework:     Flask 3.0.0 (`flask==3.0.0`; usa `Flask(__name__)` e `Blueprint`)
+Dependencies:  flask-sqlalchemy 3.1.1, flask-cors 4.0.0. O `itsdangerous` e o `werkzeug` vêm com o Flask.
+Domain:        Gerenciamento de tarefas (Task, User, Category), com relatórios
+Architecture:  MVC em camadas (models, controllers, routes como views, validators, middlewares, config, database), com injeção de dependências por construtor e handler de erros centralizado
+Source files:  37 files analyzed (~1442 lines)
+DB tables:     tasks, users, categories (SQLite `tasks.db`, criado no boot com `create_all()`)
+Entry point:   `app.py`, com `python app.py` (127.0.0.1:5000). Seed separado: `python seed.py`
+Endpoints:     22 routes
+  GET /, GET /health
+  POST /login
+  GET /users, POST /users, GET /users/<id>, PUT /users/<id>, DELETE /users/<id>, GET /users/<id>/tasks
+  GET /tasks, POST /tasks, GET /tasks/<id>, PUT /tasks/<id>, DELETE /tasks/<id>, GET /tasks/search, GET /tasks/stats
+  GET /categories, POST /categories, PUT /categories/<id>, DELETE /categories/<id>
+  GET /reports/summary, GET /reports/user/<id>
+================================
+
+Li todos os arquivos-fonte e rodei os sinais do catálogo (AP-01 a AP-25). O projeto já passou por rodadas anteriores, então a maioria das entradas não tem ocorrência real. Itens que o grep achou e descartei:
+- `hashlib.md5` em `models/user.py:20` só verifica e migra hashes legados. É o caso de remediação do AP-04.
+- As senhas de demonstração em `seed.py:20-24` ficam desligadas em produção.
+- `TOKEN_SALT` em `constants.py:50` é um salt de assinatura, não um segredo.
+- Nenhum SQL é montado por concatenação.
+- Nenhum `print` e nenhum `except:` solto.
+
+================================
+ARCHITECTURE AUDIT REPORT
+================================
+Project: task-manager-api
+Stack:   Python + Flask 3.0.0
+Files:   37 analyzed | ~1442 lines of code
+
+## Summary
+CRITICAL: 0 | HIGH: 2 | MEDIUM: 1 | LOW: 0
+Deprecated APIs: none found
+
+## Findings
+
+### [HIGH] Insecure Runtime Configuration (AP-11)
+File: config/settings.py:26-33, .env.example:14, .env.example:19
+Description: Sem `SECRET_KEY`, `Settings` gera `secrets.token_hex(32)` por processo e só emite um warning, inclusive com `APP_ENV=production`. O `.env.example` traz `SECRET_KEY=change-me` e `ADMIN_TOKEN=change-me` como valores ativos. Quem copia o arquivo sem editar fica com um `X-Admin-Token` publicamente conhecido, que age como admin em todas as rotas.
+Impact: Em produção com mais de um worker, ou após reinício, cada processo assina com uma chave diferente e os tokens de login passam a falhar de forma intermitente. Com o placeholder copiado, qualquer pessoa vira administrador.
+Recommendation: Em produção, exigir `SECRET_KEY` e falhar no boot se faltar. Recusar `ADMIN_TOKEN` igual ao placeholder. Deixar esses valores vazios no `.env.example` (T-01, T-15).
+
+### [HIGH] Global Mutable State (AP-08)
+File: app.py:49-50, seed.py:8
+Description: `settings = Settings()` e `app = create_app(settings)` rodam no import de `app.py`. O `create_app` chama `logging.basicConfig`, cria o schema e roda `User.wrap_raw_legacy_hashes()` com commit. O `seed.py` faz `from app import app, settings`, então importar qualquer um dos dois já sobe a aplicação e escreve no banco.
+Impact: Não dá para criar duas instâncias com configurações diferentes (por exemplo, nos testes). O import tem efeito colateral no banco e no logging.
+Recommendation: `seed.py` passa a chamar `create_app(Settings())`. `app.py` mantém `python app.py`. Se o `app` de módulo precisar continuar existindo, ele fica atrás de uma fábrica preguiçosa (T-10).
+
+### [MEDIUM] Missing Pagination on list endpoints (AP-20)
+File: models/user.py:39-46, app.py:34-35
+Description: `wrap_raw_legacy_hashes` chama `cls.list_all()` sem limite e filtra em Python. Isso carrega todos os usuários em memória a cada boot, mesmo quando nenhum hash precisa de migração. A tabela não tem limite definido, então não rebaixei a severidade.
+Impact: O custo do boot cresce com o número de usuários e roda em todo reinício ou worker novo.
+Recommendation: Filtrar no SQL com `where(~cls.password.startswith(...))` e processar em lotes (T-08).
+
+================================
+Total: 3 findings
+================================
+
+Observações fora do catálogo, que não contei como findings:
+- `GET /users`, `/tasks`, `/tasks/search` e `/reports/summary` mostram dados de todos os usuários a qualquer autenticado, enquanto `GET /users/<id>` é restrito ao próprio usuário ou ao admin. Restringir mudaria as respostas para chamadores autenticados, o que o contrato não permite. Fica como decisão sua.
+- Não consegui verificar se um `tasks.db` já existente tem as FKs com `ondelete`, porque a fase é somente leitura e não abro o arquivo do banco. O `create_all()` não altera tabelas existentes.
+
+Phase 2 complete. Proceed with refactoring (Phase 3)? [y/n]

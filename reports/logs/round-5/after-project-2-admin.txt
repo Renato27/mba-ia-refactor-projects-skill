@@ -1,0 +1,14 @@
+200 POST /api/checkout
+{"msg":"Sucesso","enrollment_id":2,"token":"2.1795912740.a04021cf91f03755d479c4174a84add9d5f8e52ea052b5ccef2a404de746ff1e"}
+400 POST /api/checkout
+Pagamento recusado
+400 POST /api/checkout
+Bad Request
+404 POST /api/checkout
+Curso não encontrado
+200 GET /api/admin/financial-report
+[{"course":"Clean Architecture","revenue":997,"students":[{"student":"Leonan","paid":997}]},{"course":"Docker","revenue":497,"students":[{"student":"Guilherme","paid":497}]}]
+200 DELETE /api/users/1
+Usuário deletado, mas as matrículas e pagamentos ficaram sujos no banco.
+200 GET /api/admin/financial-report
+[{"course":"Clean Architecture","revenue":0,"students":[]},{"course":"Docker","revenue":497,"students":[{"student":"Guilherme","paid":497}]}]

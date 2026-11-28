@@ -11,7 +11,7 @@ def build_user_blueprint(ctrl, auth):
     @bp.get("/usuarios")
     @auth.admin_only
     def listar_usuarios():
-        return success(dados=ctrl.list(*page_args()))
+        return success(dados=ctrl.list_all(*page_args()))
 
     @bp.get("/usuarios/<id:usuario_id>")
     @auth.required

@@ -1,5 +1,5 @@
 const { Router } = require('express');
-const { asyncHandler } = require('../middlewares/errorHandler');
+const { asyncHandler } = require('../middlewares/asyncHandler');
 const { RESPONSE_MESSAGES } = require('../constants');
 const { parseUserId } = require('../validators/user.validator');
 

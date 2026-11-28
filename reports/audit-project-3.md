@@ -357,3 +357,42 @@ Recommendation: Extrair constantes nomeadas em constants.py e usá-las em todos 
 Total: 5 findings
 ================================
 ```
+
+### 5ª rodada
+
+```
+================================
+ARCHITECTURE AUDIT REPORT
+================================
+Project: task-manager-api
+Stack:   Python + Flask 3.0.0
+Files:   37 analyzed | ~1442 lines of code
+
+## Summary
+CRITICAL: 0 | HIGH: 2 | MEDIUM: 1 | LOW: 0
+Deprecated APIs: none found
+
+## Findings
+
+### [HIGH] Insecure Runtime Configuration (AP-11)
+File: config/settings.py:26-33, .env.example:14, .env.example:19
+Description: Sem `SECRET_KEY`, `Settings` gera `secrets.token_hex(32)` por processo e só emite um warning, inclusive com `APP_ENV=production`. O `.env.example` traz `SECRET_KEY=change-me` e `ADMIN_TOKEN=change-me` como valores ativos. Quem copia o arquivo sem editar fica com um `X-Admin-Token` publicamente conhecido, que age como admin em todas as rotas.
+Impact: Em produção com mais de um worker, ou após reinício, cada processo assina com uma chave diferente e os tokens de login passam a falhar de forma intermitente. Com o placeholder copiado, qualquer pessoa vira administrador.
+Recommendation: Em produção, exigir `SECRET_KEY` e falhar no boot se faltar. Recusar `ADMIN_TOKEN` igual ao placeholder. Deixar esses valores vazios no `.env.example` (T-01, T-15).
+
+### [HIGH] Global Mutable State (AP-08)
+File: app.py:49-50, seed.py:8
+Description: `settings = Settings()` e `app = create_app(settings)` rodam no import de `app.py`. O `create_app` chama `logging.basicConfig`, cria o schema e roda `User.wrap_raw_legacy_hashes()` com commit. O `seed.py` faz `from app import app, settings`, então importar qualquer um dos dois já sobe a aplicação e escreve no banco.
+Impact: Não dá para criar duas instâncias com configurações diferentes (por exemplo, nos testes). O import tem efeito colateral no banco e no logging.
+Recommendation: `seed.py` passa a chamar `create_app(Settings())`. `app.py` mantém `python app.py`. Se o `app` de módulo precisar continuar existindo, ele fica atrás de uma fábrica preguiçosa (T-10).
+
+### [MEDIUM] Missing Pagination on list endpoints (AP-20)
+File: models/user.py:39-46, app.py:34-35
+Description: `wrap_raw_legacy_hashes` chama `cls.list_all()` sem limite e filtra em Python. Isso carrega todos os usuários em memória a cada boot, mesmo quando nenhum hash precisa de migração. A tabela não tem limite definido, então não rebaixei a severidade.
+Impact: O custo do boot cresce com o número de usuários e roda em todo reinício ou worker novo.
+Recommendation: Filtrar no SQL com `where(~cls.password.startswith(...))` e processar em lotes (T-08).
+
+================================
+Total: 3 findings
+================================
+```

@@ -1,7 +1,8 @@
 import logging
 
 from controllers.access import ensure_owner_or_admin
-from errors import NotFoundError, ValidationError
+from constants import MONEY_DECIMALS, SALES_DISCOUNT_TIERS
+from errors import NotFoundError
 from validators.order_validator import validate_order, validate_status
 
 log = logging.getLogger(__name__)
@@ -16,8 +17,6 @@ class OrderController:
         usuario_id, itens = validate_order(dados)
         ensure_owner_or_admin(current_user, usuario_id)
         resultado = self.orders.create(usuario_id, itens)
-        if "erro" in resultado:
-            raise ValidationError(resultado["erro"], {"sucesso": False})
         log.info("Pedido %s criado para usuario %s", resultado["pedido_id"], usuario_id)
         return resultado
 
@@ -36,4 +35,16 @@ class OrderController:
         log.info("Pedido %s com status %s", pedido_id, novo_status)
 
     def sales_report(self):
-        return self.orders.sales_report()
+        t = self.orders.sales_totals()
+        faturamento, total_pedidos = t["faturamento"], t["total_pedidos"]
+        desconto = next((faturamento * taxa for limite, taxa in SALES_DISCOUNT_TIERS if faturamento > limite), 0)
+        return {
+            "total_pedidos": total_pedidos,
+            "faturamento_bruto": round(faturamento, MONEY_DECIMALS),
+            "desconto_aplicavel": round(desconto, MONEY_DECIMALS),
+            "faturamento_liquido": round(faturamento - desconto, MONEY_DECIMALS),
+            "pedidos_pendentes": t["pendentes"],
+            "pedidos_aprovados": t["aprovados"],
+            "pedidos_cancelados": t["cancelados"],
+            "ticket_medio": round(faturamento / total_pedidos, MONEY_DECIMALS) if total_pedidos > 0 else 0,
+        }

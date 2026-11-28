@@ -5,7 +5,8 @@ from datetime import timedelta
 
 from sqlalchemy import delete
 
-from app import app, settings
+from app import create_app
+from config import Settings
 from constants import (ADMIN_ROLE, DEFAULT_ROLE, MANAGER_ROLE, STATUS_CANCELLED, STATUS_DONE, STATUS_IN_PROGRESS,
                        STATUS_PENDING)
 from database import commit_or_raise, db
@@ -64,7 +65,7 @@ def _tasks_data(users, categories):
             for title, description, status, priority, user, category, extra in rows]
 
 
-def _create_user(name, email, password_variable, role):
+def _create_user(settings, name, email, password_variable, role):
     password = os.environ.get(password_variable)
     if not password:
         if settings.is_production:
@@ -77,8 +78,9 @@ def _create_user(name, email, password_variable, role):
 
 
 def seed_data():
-    with app.app_context():
-        users = [_create_user(*row) for row in USERS]  # fails before touching data when production lacks passwords
+    settings = Settings()
+    with create_app(settings).app_context():
+        users = [_create_user(settings, *row) for row in USERS]  # fails before touching data when production lacks passwords
         # One transaction: a failure anywhere rolls back, leaving the previous data untouched.
         for model in (Task, User, Category):
             db.session.execute(delete(model))

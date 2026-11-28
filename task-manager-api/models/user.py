@@ -2,8 +2,8 @@ import hashlib
 
 from werkzeug.security import check_password_hash, generate_password_hash
 
-from constants import (ADMIN_ROLE, DEFAULT_ROLE, EMAIL_MAX_LENGTH, NAME_MAX_LENGTH, PASSWORD_HASH_MAX_LENGTH,
-                       ROLE_MAX_LENGTH)
+from constants import (ADMIN_ROLE, DEFAULT_ROLE, EMAIL_MAX_LENGTH, LEGACY_MIGRATION_BATCH, NAME_MAX_LENGTH,
+                       PASSWORD_HASH_MAX_LENGTH, ROLE_MAX_LENGTH)
 from database import commit_or_raise, db
 from models.base import Persistable
 from models.task import Task
@@ -38,11 +38,19 @@ class User(Persistable, db.Model):
 
     @classmethod
     def wrap_raw_legacy_hashes(cls):
-        """Boot-time migration: no stored password stays a bare MD5 digest, even for users who never log in."""
-        raw = [user for user in cls.list_all() if not user.password.startswith(CURRENT_HASH_PREFIXES + (WRAPPED_LEGACY_PREFIX,))]
-        for user in raw:
-            user.password = WRAPPED_LEGACY_PREFIX + generate_password_hash(user.password)
-        if raw:
+        """Boot-time migration: no stored password stays a bare MD5 digest, even for users who never log in.
+
+        Selects only the rows still to migrate, one batch at a time, so a boot with nothing to do reads nothing.
+        """
+        migrated = db.or_(*(cls.password.startswith(prefix)
+                            for prefix in CURRENT_HASH_PREFIXES + (WRAPPED_LEGACY_PREFIX,)))
+        while True:
+            raw = db.session.scalars(
+                db.select(cls).where(~migrated).order_by(cls.id).limit(LEGACY_MIGRATION_BATCH)).all()
+            for user in raw:
+                user.password = WRAPPED_LEGACY_PREFIX + generate_password_hash(user.password)
+            if not raw:
+                return
             commit_or_raise('Erro ao migrar hashes de senha')
 
     def is_admin(self):

@@ -35,6 +35,7 @@ class ProductModel:
     def delete(self, produto_id):
         """Hard delete; a product that appears in order items is deactivated so order history stays intact."""
         db = self._db()
+        db.execute("BEGIN IMMEDIATE")  # check and write under one write lock
         with db:
             referenced = db.execute(
                 "SELECT 1 FROM itens_pedido WHERE produto_id = ? LIMIT 1", (produto_id,)).fetchone()

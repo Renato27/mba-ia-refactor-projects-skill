@@ -55,3 +55,5 @@ DEFAULT_PORT = 5000
 DEFAULT_APP_ENV = 'development'
 DEFAULT_HOST = '127.0.0.1'
 DEFAULT_DATABASE_URL = 'sqlite:///tasks.db'
+PLACEHOLDER_SECRET = 'change-me'  # example value, never acceptable in production
+LEGACY_MIGRATION_BATCH = 500

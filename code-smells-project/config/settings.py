@@ -3,7 +3,8 @@ import os
 import secrets
 
 from constants import (DEFAULT_DATABASE_PATH, DEFAULT_ENVIRONMENT, DEFAULT_HOST, DEFAULT_PAGE_SIZE, DEFAULT_PORT,
-                       DEFAULT_TOKEN_TTL_SECONDS, MAX_PAGE_SIZE, MAX_REQUEST_BYTES, PRODUCTION_ENVIRONMENTS)
+                       DEFAULT_TOKEN_TTL_SECONDS, MAX_PAGE_SIZE, MAX_REQUEST_BYTES, PRODUCTION_ENVIRONMENTS,
+                       SECRET_KEY_BYTES)
 
 log = logging.getLogger(__name__)
 
@@ -32,7 +33,7 @@ class Settings:
         self.max_page_size = int(env.get("MAX_PAGE_SIZE", MAX_PAGE_SIZE))
         self.secret_key = env.get("SECRET_KEY")
         if not self.secret_key:
-            self.secret_key = secrets.token_hex(32)
+            self.secret_key = secrets.token_hex(SECRET_KEY_BYTES)
             log.warning("SECRET_KEY not set; using a random per-process key (user tokens expire on restart)")
         self.seed_passwords = {}
         for email, (var, fallback) in SEED_PASSWORDS.items():

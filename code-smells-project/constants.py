@@ -5,6 +5,8 @@ PRODUCTION_ENVIRONMENTS = ("production", "producao")
 ADMIN_TOKEN_HEADER = "X-Admin-Token"
 
 PRODUCT_CATEGORIES = ["informatica", "moveis", "vestuario", "geral", "eletronicos", "livros"]
+# extra keys of the error envelope for failures that always carried "sucesso": false
+FAILED = {"sucesso": False}
 DEFAULT_CATEGORY = "geral"
 PRODUCT_NAME_MIN = 2
 PRODUCT_NAME_MAX = 200
@@ -23,6 +25,7 @@ DEFAULT_HOST = "127.0.0.1"
 DEFAULT_DATABASE_PATH = "loja.db"
 MAX_REQUEST_BYTES = 1024 * 1024
 MONEY_DECIMALS = 2
+SECRET_KEY_BYTES = 32
 SQLITE_INT_MAX = 2**63 - 1
 
 USER_NAME_MAX = 200

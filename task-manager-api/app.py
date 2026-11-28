@@ -22,7 +22,6 @@ from utils.tokens import TokenSigner
 
 
 def create_app(settings):
-    logging.basicConfig(level=logging.INFO)
     app = Flask(__name__)
     app.config['SQLALCHEMY_DATABASE_URI'] = settings.database_uri
     app.config['SQLALCHEMY_TRACK_MODIFICATIONS'] = False
@@ -46,8 +45,11 @@ def create_app(settings):
     return app
 
 
-settings = Settings()
-app = create_app(settings)
+def main():
+    logging.basicConfig(level=logging.INFO)
+    settings = Settings()
+    create_app(settings).run(debug=settings.debug, host=settings.host, port=settings.port)
+
 
 if __name__ == '__main__':
-    app.run(debug=settings.debug, host=settings.host, port=settings.port)
+    main()

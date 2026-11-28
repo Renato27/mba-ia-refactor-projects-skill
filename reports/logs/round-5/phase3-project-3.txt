@@ -1,0 +1,52 @@
+Os 3 findings estão resolvidos e a validação passou nos 4 modos de autenticação. Não fiz commit.
+
+Mudei só o `task-manager-api`. O `git status` também mostra arquivos modificados em `ecommerce-api-legacy/`, que não são meus. O working tree estava limpo no início da sessão, então deve haver outra sessão ou processo editando lá. Confira antes de commitar.
+
+Sobre o `npm start` que você citou: este projeto é Python e não tem `package.json`. Validei `python app.py` e `python seed.py`.
+
+```
+================================
+PHASE 3: REFACTORING COMPLETE
+================================
+## New Project Structure
+O projeto já estava em MVC. Só mudaram estes arquivos:
+task-manager-api/
+├── app.py              # create_app() sem efeito colateral no import; main() sobe o servidor
+├── seed.py             # usa create_app(Settings()) em vez de importar `app`
+├── constants.py        # + PLACEHOLDER_SECRET, LEGACY_MIGRATION_BATCH
+├── config/settings.py  # em produção exige segredos reais
+├── models/user.py      # migração de hash legado filtrada no SQL, em lotes
+├── .env.example        # SECRET_KEY e ADMIN_TOKEN vazios
+└── README.md           # documenta a regra de produção
+
+## Findings Resolved
+- Insecure Runtime Configuration (AP-11) → com APP_ENV=production o boot falha sem SECRET_KEY e se SECRET_KEY ou ADMIN_TOKEN forem "change-me". O .env.example não traz mais valores ativos. Fora de produção o comportamento é o mesmo (chave aleatória e warning).
+- Global Mutable State (AP-08) → removidos `settings` e `app` do módulo. `app.py` só cria a aplicação em `main()`. `seed.py` chama `create_app(Settings())`. Importar qualquer um dos dois não sobe mais nada.
+- Missing Pagination / consulta sem limite no boot (AP-20) → `wrap_raw_legacy_hashes` seleciona só as linhas ainda não migradas, em lotes de 500. Um boot sem nada a migrar não lê usuários.
+
+## Intentional Behavior Changes
+- Em produção, o boot falha sem SECRET_KEY, ou com SECRET_KEY/ADMIN_TOKEN iguais a "change-me". Antes só havia warning. É correção de segurança.
+- O `app` deixou de existir como atributo do módulo `app.py`. Os comandos documentados continuam iguais. Quem usasse `flask --app app run` não funciona mais (esse comando não era documentado).
+- Nenhuma resposta HTTP mudou.
+
+## Validation
+  ✓ Application boots without errors
+  ✓ All endpoints respond (42/42 match baseline status codes, em cada um dos 4 modos)
+  ✓ Response bodies match baseline except intentional changes (sem diferenças)
+  ✓ Zero catalog anti-patterns remaining
+================================
+```
+
+**Detalhes da validação**
+- **Baseline:** `git archive HEAD` rodado com seed novo e porta livre.
+- **Modos de autenticação:** `X-Admin-Token`, Bearer de admin, Bearer de usuário comum (`maria`) e anônimo, 42 chamadas em cada. Os statuses e os corpos (com timestamps e tokens normalizados) ficaram idênticos ao baseline nos quatro.
+- **Logs:** sem `Traceback`, `Error` ou `Deprecat`.
+- **Migração de hash legado:** com um MD5 cru inserido direto no banco, o segundo boot o converteu para `md5+...`. O login com a senha antiga continuou valendo, e um terceiro boot não alterou nada.
+- **Produção:** `python app.py` sem `SECRET_KEY` e `python seed.py` sem as senhas falham com mensagem clara. Com `SECRET_KEY=real-key` as configurações carregam.
+- **Re-scan do catálogo:** os únicos hits são o próprio `PLACEHOLDER_SECRET`, que é a barreira de produção, e o helper `utcnow()`, que não é a API deprecated.
+- **Limpeza:** apaguei o diretório temporário e não deixei processo meu rodando. Há algo escutando na porta 5000 que não é meu.
+
+**Não verificado**
+- Não rodei teste de concorrência (T-09), porque não adicionei nenhuma transação nova.
+- Não testei um `tasks.db` pré-existente com FKs antigas, que é o ponto que ficou em aberto no relatório.
+- As observações de autorização de leitura (`GET /users`, `/tasks` e semelhantes visíveis a qualquer autenticado) ficam como decisão sua. Restringir mudaria respostas de chamadores autenticados.

@@ -9,7 +9,7 @@ def build_product_blueprint(ctrl, auth):
 
     @bp.get("/produtos")
     def listar_produtos():
-        return success(dados=ctrl.list(*page_args()))
+        return success(dados=ctrl.list_all(*page_args()))
 
     @bp.get("/produtos/busca")
     def buscar_produtos():

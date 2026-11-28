@@ -1,12 +1,14 @@
 const { loadConfig } = require('./config');
 const { Database, initSchema } = require('./database');
+const { seedDemoData } = require('./database/seed');
 const createApp = require('./createApp');
 const logger = require('./utils/logger');
 
 async function main() {
     const config = loadConfig();
     const db = new Database(config.databasePath);
-    await initSchema(db, config);
+    await initSchema(db);
+    await seedDemoData(db, config);
 
     if (!config.adminToken) logger.warn('ADMIN_TOKEN não definido: endpoints administrativos desabilitados');
 

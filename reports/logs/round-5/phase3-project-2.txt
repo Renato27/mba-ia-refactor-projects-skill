@@ -1,0 +1,46 @@
+================================
+PHASE 3: REFACTORING COMPLETE
+================================
+## New Project Structure
+```
+ecommerce-api-legacy/
+├── package.json              (npm start → node src/app.js, inalterado)
+└── src/
+    ├── app.js                entry point: config, schema, seed, listen
+    ├── createApp.js          composition root (DI)
+    ├── config/index.js       leitura de env
+    ├── constants.js          + CARD_LOG_DIGITS, COURSE_ACTIVE, HTTP_STATUS
+    ├── errors.js             usa HTTP_STATUS
+    ├── database/
+    │   ├── index.js          Database (mutex/transação) + initSchema (só DDL)
+    │   └── seed.js           NOVO: seedDemoData (cursos e usuário demo)
+    ├── middlewares/
+    │   ├── auth.js
+    │   ├── asyncHandler.js   NOVO: wrapper de rotas
+    │   └── errorHandler.js   só tratamento de erro
+    ├── routes/ controllers/ services/ models/ validators/ utils/   (sem mudança estrutural)
+```
+
+## Findings Resolved
+- Misplaced Responsibility (AP-19) → o seed saiu de `initSchema` para `src/database/seed.js`. `database/index.js` ficou só com conexão e DDL e não importa mais `hashPassword` nem `PAYMENT_STATUS`. `asyncHandler` foi para `middlewares/asyncHandler.js` e as 3 rotas importam de lá.
+- Magic Numbers (AP-22) → `CARD_LOG_DIGITS`, `COURSE_ACTIVE` e `HTTP_STATUS` em `constants.js`. Usados em `paymentGateway.service.js`, `errorHandler.js`, `checkout.routes.js`, `errors.js`, `course.model.js` e `seed.js`. A consulta de curso passou a usar `active = ?` com parâmetro.
+
+## Intentional Behavior Changes
+none. Status e corpos ficaram idênticos ao baseline nos modos admin e anônimo.
+
+## Validation
+  ✓ Application boots without errors (`npm start`, log sem Error/Traceback/Deprecation; em produção sem senha o usuário demo não é criado e o app sobe com aviso)
+  ✓ All endpoints respond (16/16 match baseline status codes, nos modos `X-Admin-Token` e anônimo)
+  ✓ Response bodies match baseline except intentional changes (diff vazio nos dois modos, com timestamps e tokens normalizados)
+  ✓ Zero catalog anti-patterns remaining (re-scan: sem `console.*`, `eval`, SQL fora de models/database ou literais soltos; os hits restantes são `length === 0`, `exit(1)` e `slice(-CARD_LOG_DIGITS)`, todos legítimos)
+================================
+
+Verifiquei também o Bearer: o próprio usuário recebe 200, o de outro usuário 403 e a rota admin 403. Rodei 20 checkouts concorrentes do mesmo e-mail novo e deu 20 matrículas e receita de 9940, igual a 20 × 497.
+
+**Fora do escopo ou diferente do pedido**
+- `python app.py` e `python seed.py` não existem neste projeto, que é Node. Só o `npm start` se aplica e continua funcionando. O seed roda no boot, como no original.
+- O baseline foi o próprio HEAD, porque a árvore estava limpa.
+- O `git status` mostra mudanças em `task-manager-api/` que não são minhas, e a pasta `reports/logs/round-5/` já estava untracked. Só editei `ecommerce-api-legacy/src`, o que explica as 10 modificações e os 2 arquivos novos nessa pasta.
+- Não fiz commit. Os testes deixaram 5 processos `node` órfãos, que encerrei por PID depois de conferir o cwd de cada um. O diretório temporário foi removido.
+- Não verifiquei o comportamento em produção com `SEED_USER_PASSWORD` definido.
+- A mensagem de `DELETE /api/users/:id` ainda diz que matrículas e pagamentos "ficaram sujos no banco", mas o `ON DELETE CASCADE` já os remove. Mantive o texto porque o contrato preserva o corpo da resposta. Dá para corrigir se você quiser.

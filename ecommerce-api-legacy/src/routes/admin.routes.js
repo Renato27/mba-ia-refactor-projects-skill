@@ -1,5 +1,5 @@
 const { Router } = require('express');
-const { asyncHandler } = require('../middlewares/errorHandler');
+const { asyncHandler } = require('../middlewares/asyncHandler');
 const { parsePagination } = require('../validators/pagination.validator');
 
 function adminRoutes({ reportController, adminGuard, pagination }) {

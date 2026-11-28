@@ -1,6 +1,6 @@
 import logging
 
-from constants import USER_TYPE_CUSTOMER
+from constants import FAILED, USER_TYPE_CUSTOMER
 from controllers.access import ensure_owner_or_admin
 from errors import ConflictError, NotFoundError, UnauthorizedError
 from utils.security import hash_password, verify_password
@@ -15,7 +15,7 @@ class UserController:
         self.issue_token = issue_token
         self.page_limits = page_limits
 
-    def list(self, limit, offset):
+    def list_all(self, limit, offset):
         return self.users.list_all(*self.page_limits.parse(limit, offset))
 
     def get(self, usuario_id, current_user):
@@ -44,4 +44,4 @@ class UserController:
                 return {"id": row["id"], "nome": row["nome"], "email": row["email"], "tipo": row["tipo"],
                         "token": self.issue_token(row["id"])}
         log.info("Login falhou")
-        raise UnauthorizedError("Email ou senha inválidos", {"sucesso": False})
+        raise UnauthorizedError("Email ou senha inválidos", FAILED)

@@ -1,5 +1,6 @@
 import logging
 
+from constants import FAILED
 from errors import NotFoundError
 from validators.product_validator import parse_price_filter, validate_product
 
@@ -11,16 +12,19 @@ class ProductController:
         self.products = products
         self.page_limits = page_limits
 
-    def list(self, limit, offset):
+    def _require(self, produto_id, extra=None):
+        produto = self.products.get(produto_id)
+        if not produto:
+            raise NotFoundError("Produto não encontrado", extra)
+        return produto
+
+    def list_all(self, limit, offset):
         produtos = self.products.list_all(*self.page_limits.parse(limit, offset))
         log.info("Listando %d produtos", len(produtos))
         return produtos
 
     def get(self, produto_id):
-        produto = self.products.get(produto_id)
-        if not produto:
-            raise NotFoundError("Produto não encontrado", {"sucesso": False})
-        return produto
+        return self._require(produto_id, FAILED)
 
     def create(self, dados):
         campos = validate_product(dados)
@@ -29,13 +33,11 @@ class ProductController:
         return produto_id
 
     def update(self, produto_id, dados):
-        if not self.products.get(produto_id):
-            raise NotFoundError("Produto não encontrado")
+        self._require(produto_id)
         self.products.update(produto_id, **validate_product(dados))
 
     def delete(self, produto_id):
-        if not self.products.get(produto_id):
-            raise NotFoundError("Produto não encontrado")
+        self._require(produto_id)
         self.products.delete(produto_id)
         log.info("Produto %s deletado", produto_id)
 
