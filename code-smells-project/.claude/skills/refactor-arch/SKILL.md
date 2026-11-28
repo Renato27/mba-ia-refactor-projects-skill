@@ -64,7 +64,18 @@ Keep the endpoint inventory: Phase 3 validation reuses it.
 - Keep the original run commands working (e.g. `python app.py`, `npm start`, any seed script and whatever it imports).
 - Keep DB auto-creation and seed-on-boot if the original had them.
 - Keep default ports, but allow override through a `PORT` env var.
-- Allowed deviations ONLY for security fixes: stop returning password hashes/secrets; gate destructive/admin endpoints behind a token from config; hash passwords with legacy-hash migration so existing seeded credentials still log in. Each deviation is listed under "Intentional Behavior Changes". Everything else (including bugs that are not security issues, odd status codes, odd key names) is preserved.
+- Allowed deviations ONLY for security and data-integrity fixes, each listed under "Intentional Behavior Changes":
+  - stop returning password hashes and secrets;
+  - hash passwords with legacy-hash migration, so existing seeded credentials still log in;
+  - require authentication on every non-public route (T-06). An authenticated caller using a signed user token or the admin token gets the same responses as before; anonymous callers get 401/403;
+  - gate destructive/admin endpoints behind the admin token;
+  - restrictive CORS default;
+  - referential integrity (T-16);
+  - a default page size on list endpoints that keeps current responses unchanged while the data is below the limit (T-08).
+
+  Everything else (bugs that are not security issues, odd status codes, odd key names) is preserved.
+- Resolve EVERY finding of the report. "Keeping the contract" is not a reason to leave a finding open. Fix it compatibly instead: additive fields, safe defaults, and protected routes that behave identically for authorized callers. A finding may stay open only if fixing it requires a new dependency or information you do not have, and then it is a ✗ in the Validation block, not a ✓.
+- Re-runs: if the project is already in MVC layout (e.g. a previous run), run the same three phases on the current code. The audit reports what is still wrong, and Phase 3 fixes it without re-doing the structure.
 
 ### Steps
 

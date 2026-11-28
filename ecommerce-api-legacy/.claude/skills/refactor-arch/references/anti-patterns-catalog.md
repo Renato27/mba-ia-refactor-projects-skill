@@ -115,6 +115,7 @@ Generic regexes below use `grep -rnE`. Placeholders: Python = `*.py`, JS/TS = `*
 - Description: Debug mode enabled in code, binding to all interfaces by default, permissive CORS (`*`), hardcoded host/port, verbose errors on in production.
 - Signals:
   - Python: `debug\s*=\s*True`, `app\.run\([^)]*host\s*=\s*['"]0\.0\.0\.0`, `CORS\(app\)` without origins, `DEBUG\s*=\s*True`.
+  - Config defaults: `CORS_ORIGINS` (or similar) defaulting to `*`, `HOST` defaulting to `0.0.0.0`, debug defaulting to true.
   - JS: `app\.use\(cors\(\)\)` without options, `Access-Control-Allow-Origin['"],\s*['"]\*`, `listen\(\s*\d{2,5}\s*[,)]` with literal port and no env, `NODE_ENV` ignored.
 - Why it matters: Debug console gives remote code execution; open CORS enables cross-site abuse.
 - Playbook: T-01, T-15

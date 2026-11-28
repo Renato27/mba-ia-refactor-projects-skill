@@ -286,6 +286,53 @@ Steps:
 2. Endpoints that execute caller-supplied SQL/code (`eval`, raw `execute(request...)`) have no safe form: REMOVE them, or restrict to the admin token and an allow-list of statements. Prefer removal; list it under Intentional Behavior Changes (route removed or now returns 401/403/404 — state which).
 3. Add an auth guard reading `ADMIN_TOKEN` from config (T-01), compared in constant time. If the token is unset, the guarded endpoints are DISABLED (respond 403/404), never open.
 4. Clients send the token in a header (e.g. `X-Admin-Token` or `Authorization: Bearer`). Document it in `.env.example`.
+5. Missing authorization (AP-12): list the routes that are PUBLIC by nature: index, health, login, sign-up, and read-only catalog listings. Every other route gets an auth guard.
+   - Login returns a signed token (`itsdangerous.URLSafeTimedSerializer(secret_key)` in Python; HMAC-SHA256 over `userId.expiry` with `node:crypto` in JS). Keep the original response keys and ADD the token key (or replace a fake token's value).
+   - The guard accepts EITHER `Authorization: Bearer <user token>` (verified signature and expiry, user still exists and is active) OR the admin token (T-06 step 3). Admin-token callers act as admin, so existing admin clients and smoke tests keep identical responses.
+   - Ownership: a user reads and changes only their own resources (`/users/<id>`, `/orders/user/<id>`, an order's `user_id`), and admins reach everything. Never trust an owner id from the body unless it matches the token's user or the caller is admin. Role/privilege fields (`role`, `type`, `active`) are admin-only.
+   - Anonymous → 401; authenticated without permission → 403. List both under Intentional Behavior Changes.
+
+```python
+from itsdangerous import URLSafeTimedSerializer, BadSignature, SignatureExpired
+from flask import g, request
+
+def make_auth(settings, users):
+    signer = URLSafeTimedSerializer(settings.secret_key, salt="auth")
+    def issue(user_id): return signer.dumps({"uid": user_id})
+    def require_auth(admin_only=False):
+        def deco(fn):
+            @wraps(fn)
+            def wrapper(*a, **kw):
+                admin = request.headers.get("X-Admin-Token", "")
+                if settings.admin_token and hmac.compare_digest(admin, settings.admin_token):
+                    g.current_user = {"id": None, "is_admin": True}
+                    return fn(*a, **kw)
+                bearer = request.headers.get("Authorization", "").removeprefix("Bearer ").strip()
+                try:
+                    uid = signer.loads(bearer, max_age=settings.token_ttl)["uid"]
+                except (BadSignature, SignatureExpired, KeyError, TypeError):
+                    raise UnauthorizedError("authentication required")
+                user = users.find(uid)
+                if not user:
+                    raise UnauthorizedError("authentication required")
+                g.current_user = {"id": uid, "is_admin": user["role"] == "admin"}
+                if admin_only and not g.current_user["is_admin"]:
+                    raise ForbiddenError("admin only")
+                return fn(*a, **kw)
+            return wrapper
+        return deco
+    return issue, require_auth
+# controller: if not (cu["is_admin"] or cu["id"] == owner_id): raise ForbiddenError(...)
+```
+```js
+const sign = (secret, uid, ttlS) => { const p = `${uid}.${Math.floor(Date.now() / 1000) + ttlS}`;
+  return `${p}.${crypto.createHmac('sha256', secret).update(p).digest('hex')}`; };
+const verify = (secret, tok) => { const [uid, exp, mac] = String(tok).split('.');
+  const good = crypto.createHmac('sha256', secret).update(`${uid}.${exp}`).digest('hex');
+  return mac && mac.length === good.length && crypto.timingSafeEqual(Buffer.from(mac), Buffer.from(good))
+    && Number(exp) > Date.now() / 1000 ? Number(uid) : null; };
+```
+6. CORS (AP-11): default to NO cross-origin access (empty allow-list) and enable origins only through config (`CORS_ORIGINS`). Never default to `*`.
 
 Python:
 ```python
@@ -371,7 +418,7 @@ Steps:
 1. Identify the loop issuing a query per row.
 2. Replace with a single JOIN / GROUP BY query, an `IN (...)` batch, or ORM eager loading; group in memory when needed.
 3. Keep the response shape identical (same keys, same ordering).
-4. Pagination: only add optional `limit`/`page` params with defaults that preserve the original full-list behavior (otherwise it is a contract change).
+4. Pagination (AP-20): every list endpoint applies `LIMIT`/`OFFSET`. It reads optional `limit` and `offset` (or `page`) params, which are validated. The default page size comes from config (e.g. `DEFAULT_PAGE_SIZE=100`) and a hard maximum caps it (e.g. 500). The envelope and keys stay the same; add metadata only as NEW keys, if at all. Because results are identical while the dataset is below the default, this is compatible. A list with no limit at all is NOT a resolution of AP-20.
 
 Python (raw) BEFORE:
 ```python
@@ -422,6 +469,24 @@ Steps:
 3. Wrap multi-step writes in `BEGIN` ... `COMMIT`, `ROLLBACK` on error. For a single shared connection, serialize transactions (they must not interleave); a per-request connection or a simple mutex avoids cross-talk.
 4. Python: use `with conn:` (sqlite3 commits or rolls back) or `try/commit/except rollback`; ORM: one commit at the end, `db.session.rollback()` on exception.
 5. Preserve the original failure responses (status/message) for the same failure cases.
+6. One shared connection (e.g. SQLite in-memory, where a second connection would be a different database): statements from other requests must not run inside another request's open transaction. Serialize them with an async mutex. `transaction(fn)` holds the lock for its whole duration and hands `fn` a transaction handle whose `run`/`get`/`all` bypass the lock. Plain `db.run/get/all` acquire the lock per statement. Never leave this as a `shortcut:` comment: implement it, and prove it with a concurrent test (fire N overlapping requests and assert consistent totals).
+
+```js
+class Database {
+  constructor(raw) { this.raw = raw; this.tail = Promise.resolve(); }
+  #exclusive(fn) { const p = this.tail.then(fn, fn); this.tail = p.catch(() => {}); return p; }
+  run(sql, p) { return this.#exclusive(() => run(this.raw, sql, p)); }
+  all(sql, p) { return this.#exclusive(() => all(this.raw, sql, p)); }
+  transaction(fn) {
+    return this.#exclusive(async () => {
+      const tx = { run: (s, p) => run(this.raw, s, p), all: (s, p) => all(this.raw, s, p), get: (s, p) => get(this.raw, s, p) };
+      await tx.run('BEGIN');
+      try { const r = await fn(tx); await tx.run('COMMIT'); return r; }
+      catch (e) { await tx.run('ROLLBACK'); throw e; }
+    });
+  }
+}
+```
 
 JS:
 ```js
@@ -701,6 +766,7 @@ Steps:
 2. Preferred: enforce at schema level (`FOREIGN KEY ... ON DELETE CASCADE`; SQLite needs `PRAGMA foreign_keys = ON` per connection; ORM `cascade="all, delete-orphan"` / `ondelete="CASCADE"`). Changing an existing schema may not be possible on an existing DB file: then do it in code.
 3. In code: delete children and parent inside ONE transaction (T-09).
 4. Keep the response of the delete endpoint unchanged.
+5. Cover EVERY parent/child relation: declare FKs in `CREATE TABLE` / ORM `ForeignKey(..., ondelete=...)`, and enable `PRAGMA foreign_keys = ON` on every SQLite connection (SQLAlchemy: a `connect` event listener). Writes that reference a missing parent (e.g. an order for a non-existent user) return a 4xx validation error, never a 500. For history rows that must survive (e.g. order items of a deleted product), block the delete (409 Conflict) or soft-delete the parent (`active = 0`). Never leave orphans silently. "Would change the delete response" is not a reason to skip: choose the variant that keeps the response for the cases the original handled correctly.
 
 Python:
 ```python

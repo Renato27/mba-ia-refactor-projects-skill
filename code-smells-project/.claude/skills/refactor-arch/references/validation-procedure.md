@@ -93,6 +93,8 @@ diff <(norm "$TMP/baseline/bodies.txt") <(norm "$TMP/after/bodies.txt")
 
 4. Every difference is either FIXED (the refactor deviated unintentionally) or LISTED under "Intentional Behavior Changes" with its justification (security fix). Status diffs on protected/admin routes after adding a token, removed fields (hashes), removed arbitrary-SQL endpoints are the expected ones. Re-test protected endpoints WITH the token (set `ADMIN_TOKEN` in the env of the validation run) to prove they still work.
 5. Count `N/N` of endpoints whose status matches baseline (excluding intentional changes, which you list explicitly).
+6. When routes became protected (T-06), run the smoke script TWICE. First authenticated with the admin token (`X-Admin-Token`), where every status and body must match the baseline except removed sensitive fields. Then anonymous, where protected routes must return 401/403 and public routes must still match. Also test a normal user's Bearer token: own resources are allowed, other users' resources are 403.
+7. Write a concurrency check for any transaction on a shared connection (T-09 step 6). For example, fire 20 overlapping writes in the background with `&` + `wait` and assert the resulting counts/totals are consistent.
 
 ## 6. Re-scan with the catalog
 
