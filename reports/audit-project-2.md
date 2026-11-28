@@ -140,3 +140,154 @@ Recommendation: Remover o código morto (T-14).
 Total: 20 findings
 ================================
 ```
+
+## Rodadas seguintes
+
+Depois da refatoração rodei a skill de novo sobre o código já refatorado, para conferir o que tinha sobrado. Os relatórios abaixo são a Fase 2 de cada rodada. Todos os findings de cada uma foram corrigidos na Fase 3 seguinte e validados de novo contra o baseline do código original.
+
+### 2ª rodada
+
+```
+================================
+ARCHITECTURE AUDIT REPORT
+================================
+Project: ecommerce-api-legacy (Frankenstein LMS)
+Stack:   Node.js + Express 4.18
+Files:   25 analyzed | ~499 lines of code
+
+## Summary
+CRITICAL: 1 | HIGH: 2 | MEDIUM: 4 | LOW: 1
+Deprecated APIs: none found
+
+## Findings
+
+### [CRITICAL] Hardcoded Credentials (AP-01)
+File: src/config/index.js:7, src/constants.js:3, src/controllers/checkout.controller.js:40
+Description: `seedPassword` cai no literal '123' quando `SEED_USER_PASSWORD` não está definida, e o usuário semeado (leonan@fullcycle.com.br) recebe essa senha. `DEFAULT_NEW_USER_PASSWORD = '123456'` é atribuída a toda conta registrada sem `pwd`. Ambas são senhas fixas, públicas no repositório, que funcionam em produção.
+Impact: Quem conhece o e-mail de uma conta criada sem senha (ou o usuário semeado) autentica no checkout com a senha conhecida e passa a matricular/agir em nome dela.
+Recommendation: Remover os literais (T-01): exigir `SEED_USER_PASSWORD` ou gerar senha aleatória no boot, e gerar senha aleatória irrecuperável (`crypto.randomBytes`) para contas registradas sem `pwd`, sem alterar rotas nem respostas (T-04).
+
+### [HIGH] Non-atomic Multi-step Writes (AP-10)
+File: src/controllers/checkout.controller.js:14-22, src/database/index.js:32-48
+Description: No checkout o usuário novo é gravado (`register`, linha 42) antes da cobrança (linha 19) e da transação de matrícula/pagamento (linhas 52-57). Pagamento recusado ou falha em `enroll` deixa o usuário criado sem matrícula. Além disso, `Database.transaction` usa uma única conexão e o próprio comentário `shortcut:` (linha 33) admite que consultas de outras requisições podem cair dentro da transação aberta (e sofrer COMMIT/ROLLBACK junto).
+Impact: Linhas órfãs em `users`; sob requisições concorrentes, escritas de outra requisição podem ser desfeitas ou confirmadas indevidamente.
+Recommendation: Cobrar antes de criar usuário e cobrir registro + matrícula + pagamento numa única transação; isolar transações em conexão própria ou serializar todas as escritas pela fila de `Database` (T-09).
+
+### [HIGH] Insecure Runtime Configuration (AP-11)
+File: src/app.js:13, src/config/index.js:1-9, src/createApp.js:24
+Description: `listen(config.port, ...)` não recebe host e portanto escuta em todas as interfaces; não existe `HOST` em `loadConfig`. `createApp` não desabilita o cabeçalho `X-Powered-By` do Express (nenhum `app.disable('x-powered-by')`).
+Impact: A API fica exposta em todas as interfaces por padrão e anuncia o framework a qualquer cliente.
+Recommendation: Adicionar `HOST` na config (padrão restritivo, sobrescrevível por env) e desabilitar `x-powered-by` no composition root (T-01, T-15).
+
+### [MEDIUM] Missing Input Validation (AP-15)
+File: src/validators/checkout.validator.js:6-10, src/routes/user.routes.js:6-7
+Description: `c_id` só precisa ser truthy: objeto/array chega ao bind do SQLite em `CourseModel.findActiveById` e vira 500. `eml` não tem checagem de formato; `usr`, `eml`, `pwd` e `card` não têm limite de tamanho nem `card` formato numérico. `req.params.id` de `DELETE /api/users/:id` não é validado (id não numérico responde 200 "Usuário deletado...").
+Impact: Erros 500 por entrada malformada, dados inválidos persistidos e respostas enganosas.
+Recommendation: Validar tipo/formato/tamanho de `c_id`, `eml`, `usr`, `pwd`, `card` e do `:id` com 400 ('Bad Request'), mantendo aceitos os valores válidos de hoje (T-11).
+
+### [MEDIUM] Broad Exception Handling / Leaked Internals (AP-16)
+File: src/middlewares/errorHandler.js:11
+Description: Erros com `status < 500` (ex.: corpo JSON inválido) são repassados ao handler padrão do Express. O `finalhandler` instalado devolve `err.stack` quando `NODE_ENV` não é 'production' (node_modules/finalhandler/index.js:176-178). O formato também difere do texto puro dos demais erros.
+Impact: Stack trace com caminhos internos vaza para o cliente e o formato de erro fica inconsistente.
+Recommendation: Tratar esses erros no handler central, respondendo texto puro com o mesmo status e sem stack (T-07).
+
+### [MEDIUM] Missing Pagination on List Endpoints (AP-20)
+File: src/validators/pagination.validator.js:12, src/models/enrollment.model.js:10-21
+Description: `parsePagination` usa `limit: -1` (sem limite) quando `limit` não é enviado; `reportRows` pagina só cursos e traz todas as matrículas de cada curso. Severidade mantida em MEDIUM: o dado cresce com cada checkout, embora o endpoint seja administrativo.
+Impact: Memória e latência do relatório crescem sem teto com o volume de matrículas.
+Recommendation: Definir tamanho de página padrão e máximo (constantes em config/constants) que não altera a resposta enquanto houver menos registros que o limite (T-08).
+
+### [MEDIUM] Misplaced Responsibility (AP-19)
+File: src/models/enrollment.model.js:10-21, src/controllers/checkout.controller.js:32-47
+Description: `EnrollmentModel.reportRows` consulta `courses`, `users` e `payments` (entidades de outros models). `CheckoutController` implementa `authenticate` e `register` de usuário, regra do domínio de usuários, e recebe `db` apenas para abrir transação.
+Impact: Difícil localizar e testar regras de usuário e de relatório; acoplamento do controller ao handle de banco.
+Recommendation: Mover a consulta do relatório para um model/read-model próprio e a autenticação/registro para o `UserController`/model de usuário, deixando o checkout só orquestrar (T-03).
+
+### [LOW] Magic Numbers and Strings (AP-22)
+File: src/controllers/report.controller.js:19-20, src/controllers/checkout.controller.js:50,54, src/database/index.js:68-73
+Description: Literais 'Unknown' e `0` no relatório; 'Erro Matrícula' e 'Erro Pagamento' usados como chaves de lógica e corpo de resposta; seed com ids fixos (`VALUES (1, 1)`) e preços/valores repetidos (997.0, 497.0, 997.00).
+Impact: Significado escondido; mudar uma regra exige caçar cada cópia.
+Recommendation: Extrair constantes nomeadas e derivar os ids do seed dos `lastID` retornados (T-14).
+
+================================
+Total: 8 findings
+================================
+```
+
+### 3ª rodada
+
+```
+================================
+ARCHITECTURE AUDIT REPORT
+================================
+Project: ecommerce-api-legacy
+Stack:   Node.js + Express 4.18
+Files:   28 analyzed | ~708 lines of code
+
+## Summary
+CRITICAL: 0 | HIGH: 0 | MEDIUM: 2 | LOW: 2
+Deprecated APIs: none found
+
+## Findings
+
+### [MEDIUM] Misplaced Responsibility (AP-19)
+File: src/controllers/checkout.controller.js:6, src/controllers/checkout.controller.js:17, src/controllers/checkout.controller.js:38, src/controllers/user.controller.js:10-34
+Description: `UserController` guarda regras de domínio que não são handlers HTTP (`identify`, `authenticate`, `register`: verificação de senha, hash, corrida de e-mail). O `CheckoutController` recebe `userController` por injeção e chama esses métodos, ou seja, um controller depende de outro controller.
+Impact: A regra de identidade/cadastro não pode ser reutilizada nem testada sem passar pela camada de controllers. O acoplamento horizontal entre controllers borra as camadas.
+Recommendation: Extrair `identify/authenticate/register` para um service de usuários (`services/user.service.js`), injetado em `UserController` e `CheckoutController`, deixando os controllers só com orquestração (T-03, T-15).
+
+### [MEDIUM] Duplicated Logic (AP-14)
+File: src/validators/checkout.validator.js:8, src/validators/checkout.validator.js:13-18, src/validators/user.validator.js:3-6, src/validators/pagination.validator.js:3-7
+Description: O mesmo parse de inteiro positivo (`/^\d+$/` seguido de `Number.isSafeInteger`) está reimplementado em três validators (`parseCourseId`, `parseUserId`, `parseOptionalInt`), cada um com sua regex e seu `throw new ValidationError('Bad Request')`.
+Impact: Uma correção de regra de id (por exemplo, limites) tem de ser replicada em três lugares, e o comportamento pode divergir.
+Recommendation: Centralizar o parse de inteiro não negativo num helper único de validators e reutilizá-lo nos três (T-11).
+
+### [LOW] Magic Numbers and Strings (AP-22)
+File: src/validators/checkout.validator.js:28, src/validators/pagination.validator.js:5, src/validators/user.validator.js:4, src/middlewares/auth.js:26, src/middlewares/auth.js:33, src/middlewares/auth.js:37, src/config/index.js:28, src/config/index.js:30, src/utils/password.js:9, src/routes/user.routes.js:9
+Description: As strings `'Bad Request'` (3 arquivos) e `'Forbidden'` (3 vezes) estão repetidas como literais. Os tamanhos de bytes `16` (`randomSecret(16)`, salt de `randomBytes(16)`) e `32` (`randomSecret(32)`) estão soltos. A mensagem longa de resposta do DELETE está escrita dentro do arquivo de rota.
+Impact: Mudar uma mensagem ou um tamanho exige caçar cada cópia. O significado dos números não é visível.
+Recommendation: Mover as mensagens para `ERROR_MESSAGES`/`constants.js` e nomear os tamanhos (`SALT_BYTES`, `NEW_USER_PASSWORD_BYTES`, `SECRET_KEY_BYTES`) (T-14).
+
+### [LOW] Poor Naming (AP-23)
+File: src/database/index.js:67, src/models/user.model.js:5, src/models/user.model.js:14, src/controllers/user.controller.js:17
+Description: A coluna `users.pass` e o campo `user.pass` têm nome críptico, e hoje guardam um hash scrypt e não uma senha.
+Impact: O nome induz a pensar em senha em texto puro e dificulta leitura e auditoria. Os campos de request (`usr`, `eml`, `pwd`, `c_id`) também são crípticos, mas fazem parte do contrato público e ficam como estão.
+Recommendation: Renomear a coluna e o campo para `password_hash` (schema é criado no boot, sem dados legados a migrar) (T-14).
+
+================================
+Total: 4 findings
+================================
+```
+
+### 4ª rodada
+
+```
+================================
+ARCHITECTURE AUDIT REPORT
+================================
+Project: ecommerce-api-legacy
+Stack:   Node.js + Express 4.18
+Files:   30 analyzed | ~745 lines of code
+
+## Summary
+CRITICAL: 0 | HIGH: 0 | MEDIUM: 1 | LOW: 1
+Deprecated APIs: none found
+
+## Findings
+
+### [MEDIUM] Orphaned data / missing referential integrity (AP-18)
+File: src/database/index.js:67
+Description: A tabela `users` é criada sem UNIQUE em `email`. O checkout (`src/services/user.service.js:25-27`) evita e-mails duplicados só com `findByEmail` dentro da transação, e isso depende do mutex em memória de `Database` (`src/database/index.js:33-37`). As FKs e o ON DELETE CASCADE de `enrollments` e `payments` já estão corretos (linhas 69-79).
+Impact: Se mais de um processo usar o mesmo `DATABASE_PATH`, ou se alguém inserir direto no banco, podem existir dois usuários com o mesmo e-mail. Depois disso `findByEmail` devolve um deles arbitrariamente e o login do checkout fica ambíguo.
+Recommendation: Declarar `email TEXT UNIQUE` (ou criar um índice único) no schema e manter o tratamento da corrida em `register` (T-16).
+
+### [LOW] Magic Numbers (AP-22)
+File: src/utils/token.js:7, src/utils/token.js:18, src/config/index.js:22-23
+Description: O literal `1000` (ms para segundos) aparece sem nome em `signToken` e `verifyToken`. A porta `3000` e o host `'127.0.0.1'` estão inline em `loadConfig`, enquanto os demais padrões do mesmo arquivo já são constantes nomeadas.
+Impact: Regra implícita e inconsistente com o resto do módulo; mudar um padrão exige caçar o literal.
+Recommendation: Extrair `MS_PER_SECOND` em `src/constants.js`, e `DEFAULT_PORT` e `DEFAULT_HOST` em `src/config/index.js` (T-14).
+
+================================
+Total: 2 findings
+================================
+```

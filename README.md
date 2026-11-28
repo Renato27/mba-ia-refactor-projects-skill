@@ -159,10 +159,22 @@ Depois rodei a skill de novo sobre o código já refatorado, para ver o que tinh
 
 A partir da 3ª rodada não houve mais CRITICAL, e todos os findings de todas as rodadas foram corrigidos. Parei na 4ª porque cada nova auditoria passou a apontar detalhes cada vez menores, e não problemas que tinham ficado para trás.
 
-Meu re-scan final (`validation/catalog_scan.sh`, saída em `reports/logs/final-audit/catalog-scan.txt`) procura os sinais principais do catálogo. Ele não acha nada no P1. No P2 aparecem os 3 `console.*` de dentro de `src/utils/logger.js`, que é o próprio logger. No P3 aparecem:
-- o `hashlib.md5` que só verifica hash legado antes de migrar;
-- um comentário que cita `datetime.utcnow()`;
-- os `print` do `seed.py`, que é script de linha de comando.
+Meu re-scan final (`validation/catalog_scan.sh`, saída em `reports/logs/final-audit/catalog-scan.txt`) procura os sinais principais do catálogo e não acha nada no P1 nem no P2. No P3 sobra um `hashlib.md5`, em `models/user.py`, que eu mantive de propósito. Os usuários de bancos antigos tinham hash MD5; no boot esse hash é embrulhado num hash werkzeug com salt (`md5+scrypt:...`). No login, o MD5 da senha digitada é conferido contra esse hash forte e a senha é regravada no formato novo. Tirar o MD5 impediria esses usuários de entrar.
+
+Os relatórios de todas as rodadas estão em `reports/audit-project-N.md`: primeiro a auditoria do código original, depois as seguintes.
+
+### Mudanças de contrato
+
+O PROMPT pede que os endpoints originais continuem respondendo e também que os problemas encontrados sejam eliminados. Quando as duas coisas entraram em conflito, mantive o endpoint respondendo para quem tem permissão e corrigi o problema. Todas as requisições originais do smoke dão o mesmo status do original quando enviadas com credencial de admin. O que mudou:
+
+| Mudança | Projetos | Por quê |
+|---|---|---|
+| Rotas que não são públicas pedem `X-Admin-Token` ou `Authorization: Bearer <token do login>`; sem credencial dão 401 ou 403 | P1, P2, P3 | Endpoints de admin abertos e falta de autorização eram CRITICAL/HIGH (AP-06, AP-12). Antes qualquer pessoa apagava usuários, lia senhas ou executava SQL. |
+| Senha, hash e `secret_key` saíram das respostas | P1, P3 | Exposição de dado sensível (AP-05). |
+| `token` novo na resposta do login e do checkout | P1, P2, P3 | É o que o cliente usa para se autenticar. Os campos antigos continuam iguais. |
+| Entradas inválidas que antes passavam ou davam 500 agora dão 400, 404 ou 409 | P1, P2, P3 | Validação ausente (AP-15). Exemplos: quantidade negativa, preço em texto, e-mail duplicado. |
+| `/health` do P1 mostra o ambiente real (`development` por padrão) em vez do `"producao"` fixo | P1 | O valor fixo não correspondia à configuração. |
+| `DELETE` de usuário apaga matrícula e pagamento em cascata, e produto com pedido é desativado em vez de sumir | P1, P2 | Dados órfãos (AP-18). |
 
 ### Estrutura antes e depois
 

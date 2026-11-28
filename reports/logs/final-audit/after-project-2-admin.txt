@@ -1,5 +1,5 @@
 200 POST /api/checkout
-{"msg":"Sucesso","enrollment_id":2,"token":"2.1795912067.b51759aa43ef60c5a3f51cd2e06d9582d0fc0f47f8df33ab7d2ab79350bf99cb"}
+{"msg":"Sucesso","enrollment_id":2,"token":"2.1795912348.6f85641be13a50c8be040886ffa0d33375ba9e315fce3122f0251b9927aa468c"}
 400 POST /api/checkout
 Pagamento recusado
 400 POST /api/checkout

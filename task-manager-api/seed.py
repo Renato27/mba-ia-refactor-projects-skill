@@ -1,4 +1,5 @@
 """Script para popular o banco com dados iniciais"""
+import logging
 import os
 from datetime import timedelta
 
@@ -12,6 +13,8 @@ from models.category import Category
 from models.task import Task
 from models.user import User
 from utils.dates import utcnow
+
+log = logging.getLogger('seed')
 
 # Demo logins, used only outside production. Override each one through its environment variable.
 DEV_PASSWORD_FALLBACKS = {
@@ -67,7 +70,7 @@ def _create_user(name, email, password_variable, role):
         if settings.is_production:
             raise SystemExit(f'{password_variable} é obrigatória quando APP_ENV=production; seed cancelado')
         password = DEV_PASSWORD_FALLBACKS[password_variable]
-        print(f'  {password_variable} não definida: usando a senha de desenvolvimento para {email}')
+        log.warning('%s não definida: usando a senha de desenvolvimento para %s', password_variable, email)
     user = User(name=name, email=email, role=role)
     user.set_password(password)
     return user
@@ -85,11 +88,12 @@ def seed_data():
         db.session.flush()  # assigns the ids the tasks reference
         db.session.add_all(_tasks_data(users, categories))
         commit_or_raise('Erro ao popular o banco')
-        print("Seed concluído com sucesso!")
-        print(f"  {User.count()} usuários")
-        print(f"  {Category.count()} categorias")
-        print(f"  {Task.count()} tasks")
+        log.info("Seed concluído com sucesso!")
+        log.info("  %s usuários", User.count())
+        log.info("  %s categorias", Category.count())
+        log.info("  %s tasks", Task.count())
 
 
 if __name__ == '__main__':
+    logging.basicConfig(level=logging.INFO, format='%(message)s')
     seed_data()

@@ -146,3 +146,214 @@ Recommendation: Retornar a expressão booleana direto e usar guard clauses (T-14
 Total: 21 findings
 ================================
 ```
+
+## Rodadas seguintes
+
+Depois da refatoração rodei a skill de novo sobre o código já refatorado, para conferir o que tinha sobrado. Os relatórios abaixo são a Fase 2 de cada rodada. Todos os findings de cada uma foram corrigidos na Fase 3 seguinte e validados de novo contra o baseline do código original.
+
+### 2ª rodada
+
+```
+================================
+ARCHITECTURE AUDIT REPORT
+================================
+Project: task-manager-api
+Stack:   Python + Flask 3.0.0
+Files:   36 analyzed | ~1172 lines of code
+
+## Summary
+CRITICAL: 3 | HIGH: 3 | MEDIUM: 5 | LOW: 3
+Deprecated APIs: none found
+
+## Findings
+
+### [CRITICAL] Unauthenticated destructive/admin endpoints (AP-06)
+File: routes/task_routes.py:23-25, routes/category_routes.py:11-17, routes/user_routes.py:15-17, controllers/user_controller.py:34, controllers/user_controller.py:46-48
+Description: `DELETE /tasks/<id>` apaga tarefas sem nenhuma autenticação. `POST /categories` e `PUT /categories/<id>` não usam `admin_required` (só o DELETE usa). `POST /users` aceita o campo `role` do corpo, então qualquer anônimo cria um usuário `admin`.
+Impact: Qualquer chamador anônimo destrói ou altera dados e se promove a administrador.
+Recommendation: Proteger essas rotas com a autenticação de usuário/admin e restringir `role` na criação a quem for admin (T-06).
+
+### [CRITICAL] Hardcoded credentials (AP-01)
+File: seed.py:23, seed.py:30, seed.py:37
+Description: `set_password('1234')`, `set_password('abcd')` e `set_password('pass')` gravam no repositório as senhas de 4 caracteres de três contas, incluindo `joao@email.com`, que é `admin`.
+Impact: Quem tem acesso ao repositório conhece credenciais válidas de um admin em qualquer banco criado por `python seed.py`.
+Recommendation: Ler as senhas de variáveis de ambiente (`SEED_*_PASSWORD`) e gerar senhas aleatórias, exibidas uma vez, quando ausentes (T-01, T-04).
+
+### [CRITICAL] Insecure password storage (AP-04)
+File: models/user.py:12-13, models/user.py:53-60, constants.py:16
+Description: `check_password` ainda compara MD5 sem sal (`hashlib.md5(...)`) para hashes legados. A migração só ocorre no login (user_controller.py:96-101), então usuários que não logam continuam com MD5. `PASSWORD_MIN_LENGTH = 4` aceita senhas muito curtas.
+Impact: Um vazamento do banco expõe senhas MD5 quebráveis de todos os usuários ainda não migrados.
+Recommendation: Migrar os hashes legados no boot embrulhando o MD5 existente em PBKDF2/scrypt (verificar `md5(senha)` contra o hash embrulhado), e elevar o tamanho mínimo da senha (T-04).
+
+### [HIGH] Forgeable/unverified auth tokens and missing authorization (AP-12)
+File: utils/tokens.py:4-11, controllers/user_controller.py:105-109, routes/task_routes.py:7-33, routes/user_routes.py:7-13, routes/user_routes.py:29-31, routes/category_routes.py:7-9, routes/report_routes.py:7-13
+Description: `TokenSigner` só tem `issue`; nenhum código verifica o token do `/login`. Nenhuma rota além das três com `admin_required` checa identidade. `GET /users`, `/users/<id>`, `/tasks*` e `/reports/*` expõem e-mails e dados de todos a anônimos, e `user_id` vem do corpo da requisição.
+Impact: O login não protege nada; qualquer um lê dados de qualquer usuário e se passa por ele.
+Recommendation: Adicionar `verify` ao `TokenSigner` e um guard que aceita token de usuário assinado ou admin token em toda rota não pública; públicas: `/`, `/health`, `/login` (T-06, T-04).
+
+### [HIGH] Insecure runtime configuration (AP-11)
+File: config/settings.py:16, .env.example:6, app.py:30
+Description: `CORS_ORIGINS` tem default `'*'` e `CORS(app, origins=settings.cors_origins)` o aplica sem restrição.
+Impact: Qualquer site consegue chamar a API a partir do navegador de um usuário.
+Recommendation: Default restritivo (lista vazia/mesma origem), liberando origens só por `CORS_ORIGINS` explícito (T-01, T-15).
+
+### [HIGH] Business logic in controllers (AP-07)
+File: controllers/report_controller.py:17-62, controllers/task_controller.py:55-82, controllers/user_controller.py:86-109
+Description: `ReportController.summary` (46 linhas) calcula produtividade, taxas e montagem do relatório. `TaskController.update` (28 linhas) encadeia ifs de campos de domínio. `UserController.login` embute a regra de re-hash de senha legada (`was_legacy`/`set_password`) que pertence ao modelo.
+Impact: As regras só são testáveis via camada de controller e se espalham entre controllers e models.
+Recommendation: Mover agregações para o modelo/serviço de relatório, a regra de re-hash para `User` e a aplicação de campos para o `Task` (T-03, T-15).
+
+### [MEDIUM] Orphaned data / missing referential integrity (AP-18)
+File: models/task.py:19-20, database/connection.py:12-16, controllers/category_controller.py:41-43, models/user.py:62-67
+Description: As FKs `tasks.user_id`/`tasks.category_id` não têm `ondelete`, e `PRAGMA foreign_keys` nunca é ligado (SQLite não impõe FK). `CategoryController.delete` apaga a categoria e deixa tarefas com `category_id` pendurado. `User.delete_with_tasks` faz o cascade à mão, só para usuários.
+Impact: Tarefas apontam para categorias inexistentes, e `to_list_dict` mostra `category_name` nulo.
+Recommendation: Ligar `PRAGMA foreign_keys` por conexão e declarar `ondelete` nas FKs (SET NULL para categoria, CASCADE para usuário) (T-16).
+
+### [MEDIUM] Missing pagination on list endpoints (AP-20)
+File: utils/pagination.py:5-7, controllers/task_controller.py:22-24, controllers/task_controller.py:89-94, controllers/user_controller.py:19-23, controllers/user_controller.py:82-84, controllers/category_controller.py:12-16, controllers/report_controller.py:22, controllers/report_controller.py:27
+Description: `parse_pagination` devolve `(None, None)` sem `page`/`limit`, então todas as listagens retornam a tabela inteira, assim como `overdue()` e `users.list_all()` em `/reports/summary`.
+Impact: Memória e latência crescem sem limite com os dados.
+Recommendation: Tamanho de página padrão grande o bastante para não mudar as respostas atuais enquanto os dados estiverem abaixo do limite, com teto para `limit` (T-08).
+
+### [MEDIUM] Missing input validation (AP-15)
+File: controllers/category_controller.py:20-25, controllers/category_controller.py:34-36, controllers/user_controller.py:58-59, validators/task_validator.py:24-28, validators/task_validator.py:38-41, controllers/task_controller.py:38-39, controllers/task_controller.py:62
+Description: Categoria aceita `name`/`description`/`color` sem tipo nem tamanho (um `name` nulo no PUT vira erro 500 no commit). `PUT /users` grava `name` sem validar. `validate_priority` aceita `float` e `bool`. `normalize_tags` devolve qualquer valor não lista sem checar. `user_id`/`category_id`/`description` não têm checagem de tipo.
+Impact: Dados inválidos no banco e respostas 500 em vez de 400.
+Recommendation: Validadores de tipo/tamanho para esses campos, no estilo dos validators existentes (T-11).
+
+### [MEDIUM] Duplicated logic (AP-14)
+File: models/category.py:16-23, models/user.py:31-38, controllers/task_controller.py:110-114, controllers/category_controller.py:45-49, controllers/user_controller.py:111-115, controllers/report_controller.py:65-67, models/task.py:72, models/task.py:87
+Description: `list_all` e `count` são idênticos em `Category` e `User`. O padrão `_find` + `NotFoundError` se repete em três controllers e em `user_report`. A regra de atraso existe duas vezes: a query `overdue()` e o método `is_overdue()`.
+Impact: Uma correção entra numa cópia e a outra diverge.
+Recommendation: Subir `list_all`/`count` para `Persistable`, criar um `find_or_404` compartilhado e derivar a regra de atraso de uma única definição (T-11).
+
+### [MEDIUM] Misplaced responsibility (AP-19)
+File: utils/helpers.py:18-19, validators/user_validator.py:3
+Description: `validate_email`, uma regra de validação de domínio baseada em `EMAIL_PATTERN`, mora em `utils/helpers.py` e é importada por `user_validator`.
+Impact: A regra de validação fica fora da camada de validators e é difícil de achar.
+Recommendation: Mover para `validators/user_validator.py` (T-03).
+
+### [LOW] Magic numbers and strings (AP-22)
+File: utils/pagination.py:10, utils/tokens.py:8, utils/helpers.py:15, routes/system_routes.py:15, seed.py:24, seed.py:31, seed.py:38, seed.py:70-79
+Description: Literais `20` (limite padrão), `'login-token'` (salt), `2` (casas decimais), `'1.0'` (versão) e `100`. O seed repete `'admin'`/`'user'`/`'manager'` e os status `'pending'`/`'done'` etc., que já existem em `constants.py`.
+Impact: Regras escondidas, e mudar uma exige caçar cada cópia.
+Recommendation: Extrair constantes nomeadas e usar as de `constants.py` no seed (T-14).
+
+### [LOW] Poor naming (AP-23)
+File: seed.py:20-94, routes/category_routes.py:15-24
+Description: `u1`, `u2`, `u3`, `c1`..`c4`, `td` e `t` no seed são crípticos. O parâmetro `cat_id` destoa de `category_id` usado no resto do código.
+Impact: Leitura mais difícil e nomes inconsistentes.
+Recommendation: Nomes descritivos e `category_id` uniforme (T-14).
+
+### [LOW] Unused imports and dead code (AP-24)
+File: requirements.txt:4-6
+Description: `marshmallow`, `requests` e `python-dotenv` estão declarados, mas nenhum arquivo `.py` os importa (conferido por grep).
+Impact: Dependências falsas, superfície de ataque e instalação maiores sem uso.
+Recommendation: Remover as três linhas do manifesto (T-14).
+
+================================
+Total: 14 findings
+================================
+```
+
+### 3ª rodada
+
+```
+================================
+ARCHITECTURE AUDIT REPORT
+================================
+Project: task-manager-api
+Stack:   Python + Flask 3.0.0
+Files:   37 analyzed | ~1407 lines of code
+
+## Summary
+CRITICAL: 0 | HIGH: 0 | MEDIUM: 3 | LOW: 2
+Deprecated APIs: none found
+
+## Findings
+
+### [MEDIUM] Missing Input Validation (AP-15)
+File: controllers/user_controller.py:94-100, validators/task_validator.py:25-29, validators/task_validator.py:51-58, utils/pagination.py:13-20
+Description: Em login(), `email` só é testado com `not email` e vai direto para find_by_email, sem checar que é str (o `password` tem isinstance, o email não). validate_priority aceita o float NaN: as comparações com NaN são falsas e `priority != int(priority)` levanta ValueError. parse_optional_int e Paginator.parse convertem com int() sem limite de faixa, então valores gigantes viram parâmetro de SQL (offset, priority, user_id).
+Impact: Entradas malformadas (email como objeto/lista, NaN, inteiros enormes) tendem a cair no handler genérico e responder 500 "Erro interno" em vez de 400. A falha de driver é inferida pela leitura, não foi executada.
+Recommendation: Validar o tipo de email no login com o mesmo validador usado no cadastro, rejeitar valores não finitos em validate_priority e limitar a faixa dos inteiros de query (page/limit/priority/user_id), sempre com 400 (T-11).
+
+### [MEDIUM] Duplicated Logic (AP-14)
+File: controllers/task_controller.py:99-111, controllers/report_controller.py:41-50, controllers/report_controller.py:53-55, controllers/task_controller.py:113-126, controllers/task_controller.py:79, models/task.py:24, middlewares/auth.py:48-51, middlewares/auth.py:54-56, middlewares/auth.py:64-66
+Description: O mapa status→contagem (pending/in_progress/done/cancelled + completion_rate) é montado à mão em TaskController.stats e ReportController.user_report, enquanto _tasks_by_status itera TASK_STATUSES. _existing_user_id e _existing_category_id são cópias com um nome trocado. `updated_at` é atribuído em update (`task.updated_at = utcnow()`) e também por `onupdate=utcnow` na coluna. O `if user is None: raise UnauthorizedError('Autenticação necessária')` aparece três vezes em Auth.
+Impact: Mudar um status ou uma regra de auth exige editar várias cópias; o comportamento diverge se uma for esquecida.
+Recommendation: Extrair um helper único de contagem por status (model ou controller), um helper genérico de "id existente" e um `_require_user` em Auth, e manter uma única fonte para updated_at (T-11).
+
+### [MEDIUM] Broad Exception Handling (AP-16)
+File: database/connection.py:29-35, controllers/user_controller.py:47-55
+Description: commit_or_raise captura `Exception` e converte qualquer falha de commit em InternalError 500, inclusive IntegrityError. O cadastro verifica o email com find_by_email e só depois insere (check-then-insert), então a violação do unique em `users.email` por duas requisições concorrentes vira 500 "Erro ao criar usuário".
+Impact: Conflito legítimo (email duplicado em corrida) é reportado como erro interno; a causa fica só no log.
+Recommendation: Tratar IntegrityError separadamente em commit_or_raise (ConflictError 409) e manter o rollback e o log no caminho genérico (T-07).
+
+### [LOW] Magic Numbers (AP-22)
+File: models/user.py:27-29, models/task.py:17, models/task.py:19, models/task.py:26, models/category.py:12-14, controllers/user_controller.py:46
+Description: Os comprimentos das colunas (`String(100)`, `String(150)`, `String(200)`, `String(500)`, `String(300)`, `String(7)`) repetem à mão NAME_MAX_LENGTH, EMAIL_MAX_LENGTH, TITLE_MAX_LENGTH, TAGS_MAX_LENGTH, CATEGORY_DESCRIPTION_MAX_LENGTH e CATEGORY_COLOR_MAX_LENGTH de constants.py. A mensagem 'Senha deve ter no mínimo 4 caracteres' embute o 4 de PASSWORD_MIN_LENGTH.
+Impact: Esquema e validadores podem divergir silenciosamente; mudar o mínimo da senha deixa a mensagem desatualizada.
+Recommendation: Usar as constantes nas colunas e montar a mensagem a partir de PASSWORD_MIN_LENGTH (T-14).
+
+### [LOW] Poor Naming (AP-23)
+File: controllers/task_controller.py:17-21, controllers/task_controller.py:43, controllers/user_controller.py:13-17, controllers/user_controller.py:53, controllers/category_controller.py:9-12, controllers/category_controller.py:26, controllers/report_controller.py:10-14
+Description: Os atributos `self.tasks`, `self.users`, `self.categories` guardam as classes de model e não coleções, e são chamados como construtores (`self.tasks(title=...)`, `self.users(name=...)`).
+Impact: A leitura sugere uma lista de registros; quem lê pode tentar iterar ou indexar o atributo.
+Recommendation: Renomear para `task_model`, `user_model`, `category_model` nos controllers e nos pontos de construção (T-14).
+
+================================
+Total: 5 findings
+================================
+```
+
+### 4ª rodada
+
+```
+================================
+ARCHITECTURE AUDIT REPORT
+================================
+Project: task-manager-api
+Stack:   Python + Flask 3.0.0
+Files:   39 analyzed | ~1421 lines of code
+
+## Summary
+CRITICAL: 0 | HIGH: 1 | MEDIUM: 3 | LOW: 1
+Deprecated APIs: none found
+
+## Findings
+
+### [HIGH] Non-atomic multi-step writes (AP-10)
+File: seed.py:79-92
+Description: seed_data apaga Task, User e Category e faz commit (linhas 79-81). Depois faz um commit separado para users (83-84), categories (86-89) e tasks (91-92).
+Impact: Se uma etapa falhar depois do primeiro commit, o banco fica sem dados ou só com parte deles, e a limpeza anterior não é desfeita.
+Recommendation: Fazer a limpeza e as inserções em uma única transação, usando flush para obter os ids e um único commit_or_raise no final, com rollback em caso de erro (T-09).
+
+### [MEDIUM] Missing input validation (AP-15)
+File: controllers/category_controller.py:38-42, controllers/user_controller.py:65-66, validators/category_validator.py:13-14
+Description: Em CategoryController.update o campo `name` passa por validate_category_name, que só checa tipo e tamanho, então `""` é aceito. O create rejeita nome vazio (linha 23). UserController.update tem a mesma falha com validate_user_name (user_controller.py:65-66). validate_category_color só limita o tamanho (7 caracteres), então valores como `"red"` ou `"zz"` passam, embora o padrão seja um hex (`DEFAULT_CATEGORY_COLOR = '#000000'`).
+Impact: É possível gravar nome vazio por PUT, e as regras de create e update divergem. Cores inválidas ficam persistidas.
+Recommendation: Rejeitar nome vazio no próprio validator, usado por create e update, e validar a cor contra um padrão hex `#RRGGBB` (T-11). Listar como mudança intencional, por ser correção de validação.
+
+### [MEDIUM] Centralized error handler leaves inconsistent error shapes (AP-16)
+File: middlewares/error_handler.py:15-16, controllers/category_controller.py:35-36
+Description: O handler global devolve `{'error': ...}` para AppError e para exceções inesperadas. Para HTTPException (404 de rota inexistente, 405, 415, JSON malformado em request.get_json) devolve o objeto Werkzeug, ou seja uma página HTML. Além disso, CategoryController.update valida o payload por conta própria (`isinstance(data, dict)`) em vez de usar require_payload.
+Impact: Clientes recebem dois formatos de erro (JSON e HTML) e precisam tratar os dois.
+Recommendation: No handler de HTTPException, devolver `jsonify({'error': error.description})` mantendo o status code e os headers, como mudança intencional. Padronizar a validação do payload com require_payload (T-07).
+
+### [MEDIUM] Duplicated logic (AP-14)
+File: models/task.py:121-136, models/task.py:144-154, validators/user_validator.py:14-15, validators/category_validator.py:5-6, models/task.py:37-38, models/task.py:51, models/task.py:55, models/task.py:89, models/base.py:28
+Description: to_dict e to_user_task_dict montam à mão o mesmo dict com 7 chaves em comum (id, title, description, status, priority, created_at, due_date). validate_user_name e validate_category_name são idênticas (`validate_text(name, 'Nome', NAME_MAX_LENGTH)`). O fragmento `.order_by(cls.id).limit(limit).offset(offset)` é repetido em 5 consultas.
+Impact: Uma mudança de formato ou regra precisa ser repetida em cada cópia, e elas podem divergir.
+Recommendation: Montar to_user_task_dict a partir de um subconjunto das chaves de to_dict. Reutilizar um único validator de nome. Extrair um helper de paginação de consulta em Persistable (T-11).
+
+### [LOW] Magic numbers and strings (AP-22)
+File: controllers/category_controller.py:36, controllers/category_controller.py:44, controllers/task_controller.py:80, controllers/user_controller.py:81, controllers/user_controller.py:107, validators/common.py:6, controllers/category_controller.py:24, controllers/user_controller.py:41
+Description: O literal 'Erro ao atualizar' aparece 4 vezes e 'Erro ao deletar' 3 vezes. 'Dados inválidos' aparece 2 vezes e 'Nome é obrigatório' 2 vezes, todos como strings soltas. Os padrões de config 'development', '127.0.0.1' e 'sqlite:///tasks.db' também são literais em config/settings.py:14,16,19.
+Impact: Trocar uma mensagem ou um padrão exige procurar cada cópia, e as mensagens podem divergir.
+Recommendation: Extrair constantes nomeadas em constants.py e usá-las em todos os pontos (T-14).
+
+================================
+Total: 5 findings
+================================
+```
