@@ -1,11 +1,7 @@
-import logging
-
 from flask import Blueprint, jsonify, request
 
 from constants import API_VERSION
 from middlewares.auth import require_admin
-
-log = logging.getLogger(__name__)
 
 
 def build_system_blueprint(ctrl):
@@ -28,11 +24,7 @@ def build_system_blueprint(ctrl):
 
     @bp.get("/health")
     def health_check():
-        try:
-            return jsonify(ctrl.health()), 200
-        except Exception:
-            log.exception("health check failed")
-            return jsonify({"status": "erro", "detalhes": "Falha ao consultar o banco"}), 500
+        return jsonify(ctrl.health()), 200
 
     @bp.post("/admin/reset-db")
     @require_admin

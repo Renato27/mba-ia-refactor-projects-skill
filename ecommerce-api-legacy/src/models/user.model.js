@@ -1,12 +1,16 @@
 class UserModel {
     constructor(db) { this.db = db; }
 
-    findByEmail(email) {
-        return this.db.get('SELECT id, pass FROM users WHERE email = ?', [email]);
+    findByEmail(email, exec = this.db) {
+        return exec.get('SELECT id, pass FROM users WHERE email = ?', [email]);
     }
 
-    async create({ name, email, passwordHash }) {
-        const { lastID } = await this.db.run(
+    async exists(id) {
+        return Boolean(await this.db.get('SELECT 1 AS found FROM users WHERE id = ?', [id]));
+    }
+
+    async create({ name, email, passwordHash }, exec = this.db) {
+        const { lastID } = await exec.run(
             'INSERT INTO users (name, email, pass) VALUES (?, ?, ?)', [name, email, passwordHash]);
         return lastID;
     }

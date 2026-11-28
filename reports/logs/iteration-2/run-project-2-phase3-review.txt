@@ -1,0 +1,83 @@
+================================
+PHASE 3: REFACTORING COMPLETE
+================================
+## New Project Structure
+```
+src/
+  app.js                       # launcher (`npm start`): config, db, schema, listen(port, host), avisos de boot
+  createApp.js                 # composition root (x-powered-by desligado, injeção de dependências)
+  config/index.js              # env: PORT, HOST, APP_ENV/NODE_ENV, senhas demo (só fora de produção), SECRET_KEY, paginação
+  constants.js                 # status, mensagens de erro, rótulos
+  database/index.js            # Database com mutex + handle de transação; schema e seed (usuário demo condicional)
+  models/                      # SQL só aqui
+    user / course / enrollment / payment / auditLog .model.js   # user.exists; create/findByEmail aceitam a transação
+    report.model.js            # NOVO: relatório em 3 consultas paginadas, numa transação
+  controllers/
+    checkout.controller.js     # usuário novo + matrícula + pagamento numa única transação
+    user.controller.js         # identify / authenticate / register / remove
+    report.controller.js
+  routes/ (index, checkout, admin, user)
+  middlewares/
+    auth.js                    # NOVO formato: createAuth (X-Admin-Token ou Bearer assinado)
+    errorHandler.js
+  validators/ (checkout, pagination, user)   # user.validator.js é NOVO
+  services/paymentGateway.service.js
+  utils/ (logger, password, token)           # token.js é NOVO (HMAC-SHA256, node:crypto)
+  errors.js
+.env.example, README.md        # atualizados
+```
+Nenhum arquivo apagado e nenhuma dependência nova. Não houve commit.
+
+## Findings Resolved
+- AP-01 → fallbacks `'123'` e `'123456'` só quando `APP_ENV`/`NODE_ENV` não é `production`, e só sem a env correspondente. Em produção sem `SEED_USER_PASSWORD` o usuário demo não é criado, e conta registrada sem senha recebe senha aleatória. Aviso no boot em desenvolvimento.
+- AP-10 → usuário novo, matrícula e pagamento rodam numa única transação, e a cobrança acontece antes de qualquer escrita. Cartão recusado ou falha no meio não deixa nada gravado. O mutex de `Database` impede que outra requisição caia dentro da transação aberta. Se dois checkouts criam o mesmo e-mail ao mesmo tempo, o segundo autentica no usuário já criado.
+- AP-11 → `HOST` configurável (padrão `127.0.0.1`), `x-powered-by` desligado.
+- AP-15 → `c_id` precisa ser inteiro positivo (número ou texto numérico). `eml` precisa de formato válido, `card` tem 4 a 19 dígitos, e há limites de tamanho para nome (255), e-mail (254) e senha (1024), sem tamanho mínimo de senha. `DELETE /api/users/:id` com id não numérico dá 400 e com id inexistente dá 404.
+- AP-16 → erro 4xx do Express (JSON inválido) responde o mesmo status com texto puro, sem stack trace.
+- AP-19 → relatório em `ReportModel`, autenticação e registro em `UserController`, `CheckoutController` não conhece mais `db`.
+- AP-20 → cursos paginados (padrão 100, máximo 500) e alunos de cada curso paginados (`students_limit`/`students_offset`, padrão 1000, máximo 5000). A receita é calculada no SQL sobre todos os alunos, então não muda com a página.
+- AP-22 → constantes nomeadas, e o seed deriva ids e valores dos `lastID` e dos preços dos cursos.
+- T-06 → guarda aceita `X-Admin-Token` ou `Authorization: Bearer <token assinado>` de usuário existente. Usuário comum só alcança o próprio `DELETE /api/users/:id`, e o relatório é só de admin.
+
+## Intentional Behavior Changes
+- `POST /api/checkout` com sucesso ganha o campo `token` (aditivo, para o Bearer). Os demais campos (`msg`, `enrollment_id`) não mudam.
+- Entrada inválida que o original aceitava por engano agora dá 400 `Bad Request`:
+  - `c_id` objeto, array, booleano, decimal ou negativo (antes 404, ou 200 para `true`);
+  - e-mail sem formato válido;
+  - `card` com letras;
+  - senha acima de 1024 caracteres e nome acima de 255;
+  - `DELETE /api/users/abc` (antes 200).
+- `DELETE /api/users/:id` de usuário inexistente: 404 `Usuário não encontrado` (antes 200).
+- Cartão recusado para e-mail novo não cria mais o usuário. Um retry com o mesmo e-mail e outra senha agora dá 200 (antes 401, por causa do usuário órfão).
+- Usuário comum com Bearer: `DELETE` do próprio id dá 200, e de outro id ou o relatório dá 403. Sem credencial válida continua 403.
+- JSON de corpo inválido: mesmo status 400, mas o corpo era uma página HTML com stack trace e agora é `Bad Request`.
+- Escuta padrão em `127.0.0.1` (antes todas as interfaces; `HOST=0.0.0.0` restaura). Cabeçalho `X-Powered-By` removido.
+- `limit` do relatório acima de 500 é reduzido a 500. Sem `limit` aplica-se 100 cursos e 1000 alunos por curso, sem diferença nas respostas abaixo desses números.
+- Em produção sem as envs de senha: sem usuário demo, e senha aleatória para conta criada sem senha.
+- Todas as requisições válidas, com `X-Admin-Token` e anônimas, têm status e corpo iguais à baseline (exceto o campo `token` acima).
+
+## Validation
+  ✓ Application boots without errors (log sem `Error`, `Traceback`, `Deprecation` ou rejeição não tratada; só avisos de dev sobre senhas e `SECRET_KEY` gerada)
+  ✓ All endpoints respond (34/34 requisições válidas com o mesmo status da baseline, incluindo anônimo e token errado → 403; 14 casos de entrada inválida diferem como listado acima; 9/9 verificações Bearer como esperado)
+  ✓ Response bodies match baseline except intentional changes (corpos válidos idênticos, relatório e receita incluídos; únicas diferenças são as 2 respostas de JSON inválido e o campo `token`)
+  ✓ Zero catalog anti-patterns remaining (todos os 8 achados resolvidos, nada aberto)
+================================
+
+O que rodei, com resultado:
+- **Smoke:** a baseline é o código do HEAD, extraído com `git archive` fora do projeto, e o refatorado roda por `npm start`. Os dois passaram nos mesmos 3 blocos, com `X-Admin-Token`, anônimo e Bearer.
+- **Concorrência e transação:**
+  - 20 checkouts simultâneos mais 3 leituras do relatório deram 21 users, 21 enrollments e 21 payments.
+  - 10 checkouts do mesmo e-mail novo criaram um único usuário.
+  - Cartão recusado e falha forçada no meio da transação não deixam usuário gravado.
+  - Uma transação que falha entre 10 escritas concorrentes desfez só as próprias linhas.
+- **Paginação, token e produção:**
+  - Paginação de alunos com a receita intacta.
+  - Token expirado ou adulterado é rejeitado.
+  - Em produção não há usuário demo e a senha `123456` dá 401.
+- **Re-scan do catálogo:** sem segredo literal fora do fallback de dev gated, sem SQL concatenado, sem `console` fora do logger, sem import para cima, sem estado global mutável, sem imports não usados e sem API deprecada (AP-17: none found).
+
+Ressalvas:
+- Em `report.model.js` o `IN (${marks})` interpola só placeholders `?`, com os valores em parâmetros (comentado no código).
+- Não consultei documentação externa de novo nesta rodada. O comportamento do Express vem do `finalhandler` instalado, já verificado antes.
+- Os clientes externos que dependam de escutar em todas as interfaces, ou de aceitar entrada inválida, não foram verificados.
+- Os arquivos fora de `ecommerce-api-legacy/` que já apareciam modificados no `git status` não foram tocados. O temp e os processos de teste foram removidos.

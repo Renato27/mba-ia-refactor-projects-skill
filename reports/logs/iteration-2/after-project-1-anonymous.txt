@@ -1,0 +1,48 @@
+200 GET /
+{"endpoints":{"health":"/health","login":"/login","pedidos":"/pedidos","produtos":"/produtos","relatorios":"/relatorios/vendas","usuarios":"/usuarios"},"mensagem":"Bem-vindo \u00e0 API da Loja","versao":"1.0.0"}
+200 GET /health
+{"ambiente":"development","counts":{"pedidos":0,"produtos":10,"usuarios":3},"database":"connected","status":"ok","versao":"1.0.0"}
+200 GET /produtos
+{"dados":[{"ativo":1,"categoria":"informatica","criado_em":"2026-11-28 22:26:52","descricao":"Notebook potente para jogos","estoque":10,"id":1,"nome":"Notebook Gamer","preco":5999.99},{"ativo":1,"categoria":"informatica","criado_em":"2026-11-28 22:26:52","descricao":"Mouse sem fio ergon\u00f4mico","estoque":50,"id":2,"nome":"Mouse Wireless","preco":89.9},{"ativo":1,"categoria":"informatica","criado_em":"2026-11-28 22:26:52","descricao":"Teclado mec\u00e2nico RGB","estoque":30,"id":3,"nome":"Teclado Mec\u00e2nico","preco":299.9},{"ativo":1,"categoria":"informatica","criado_em":"2026-11-28 22:26:52","descricao":"Monitor 27 polegadas 144hz","estoque":15,"id":4,"nome":"Monitor 27''","preco":1899.9},{"ativo":1,"categoria":"informatica","criado_em":"2026-11-28 22:26:52","descricao":"Headset com microfone","estoque":25,"id":5,"nome":"Headset Gamer","preco":199.9},{"ativo":1,"categoria":"moveis","criado_em":"2026-11-28 22:26:52","descricao":"Cadeira ergon\u00f4mica","estoque":8,"id":6,"nome":"Cadeira Gamer","preco":1299.9},{"ativo":1,"categoria":"informatica","criado_em":"2026-11-28 22:26:52","descricao":"Webcam 1080p","estoque":20,"id":7,"nome":"Webcam HD","preco":249.9},{"ativo":1,"categoria":"informatica","criado_em":"2026-11-28 22:26:52","descricao":"Hub USB 3.0 7 portas","estoque":40,"id":8,"nome":"Hub USB","preco":79.9},{"ativo":1,"categoria":"informatica","criado_em":"2026-11-28 22:26:52","descricao":"SSD NVMe 1TB","estoque":35,"id":9,"nome":"SSD 1TB","preco":449.9},{"ativo":1,"categoria":"vestuario","criado_em":"2026-11-28 22:26:52","descricao":"Camiseta estampa c\u00f3digo","estoque":100,"id":10,"nome":"Camiseta Dev","preco":59.9}],"sucesso":true}
+200 GET /produtos/1
+{"dados":{"ativo":1,"categoria":"informatica","criado_em":"2026-11-28 22:26:52","descricao":"Notebook potente para jogos","estoque":10,"id":1,"nome":"Notebook Gamer","preco":5999.99},"sucesso":true}
+200 GET /produtos/busca?q=Mouse
+{"dados":[{"ativo":1,"categoria":"informatica","criado_em":"2026-11-28 22:26:52","descricao":"Mouse sem fio ergon\u00f4mico","estoque":50,"id":2,"nome":"Mouse Wireless","preco":89.9}],"sucesso":true,"total":1}
+404 GET /produtos/999
+{"erro":"Produto n\u00e3o encontrado","sucesso":false}
+401 POST /produtos
+{"erro":"Autentica\u00e7\u00e3o requerida"}
+401 POST /produtos
+{"erro":"Autentica\u00e7\u00e3o requerida"}
+401 PUT /produtos/11
+{"erro":"Autentica\u00e7\u00e3o requerida"}
+401 DELETE /produtos/11
+{"erro":"Autentica\u00e7\u00e3o requerida"}
+401 GET /usuarios
+{"erro":"Autentica\u00e7\u00e3o requerida"}
+401 GET /usuarios/1
+{"erro":"Autentica\u00e7\u00e3o requerida"}
+201 POST /usuarios
+{"dados":{"id":4},"sucesso":true}
+200 POST /login
+{"dados":{"email":"admin@loja.com","id":1,"nome":"Admin","tipo":"admin","token":"eyJ1aWQiOjF9.awtVLw.0e7RtEJrT1S3m4bbwAdb9OM41F0"},"mensagem":"Login OK","sucesso":true}
+401 POST /login
+{"erro":"Email ou senha inv\u00e1lidos","sucesso":false}
+401 POST /pedidos
+{"erro":"Autentica\u00e7\u00e3o requerida"}
+401 POST /pedidos
+{"erro":"Autentica\u00e7\u00e3o requerida"}
+401 GET /pedidos
+{"erro":"Autentica\u00e7\u00e3o requerida"}
+401 GET /pedidos/usuario/2
+{"erro":"Autentica\u00e7\u00e3o requerida"}
+401 PUT /pedidos/1/status
+{"erro":"Autentica\u00e7\u00e3o requerida"}
+401 PUT /pedidos/1/status
+{"erro":"Autentica\u00e7\u00e3o requerida"}
+401 GET /relatorios/vendas
+{"erro":"Autentica\u00e7\u00e3o requerida"}
+403 POST /admin/query
+{"erro":"Token de administrador requerido"}
+403 POST /admin/reset-db
+{"erro":"Token de administrador requerido"}

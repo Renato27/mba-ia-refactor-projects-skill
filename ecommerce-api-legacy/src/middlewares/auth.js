@@ -1,12 +1,42 @@
 const crypto = require('node:crypto');
 const { ForbiddenError } = require('../errors');
+const { verifyToken } = require('../utils/token');
 
-const requireAdminToken = (adminToken) => (req, res, next) => {
-    const supplied = Buffer.from(req.get('X-Admin-Token') || '');
-    const expected = Buffer.from(adminToken || '');
-    const ok = expected.length > 0 && supplied.length === expected.length
-        && crypto.timingSafeEqual(supplied, expected);
-    return ok ? next() : next(new ForbiddenError('Forbidden'));
-};
+const safeEqual = (a, b) => a.length === b.length && crypto.timingSafeEqual(a, b);
 
-module.exports = { requireAdminToken };
+// Aceita o token de admin (X-Admin-Token) ou um Bearer assinado de usuário existente.
+// Sem credencial válida: 403 (mesmo status que o admin guard original devolvia).
+function createAuth({ adminToken, secretKey, users }) {
+    const expectedAdmin = Buffer.from(adminToken || '');
+    const hasAdminToken = (req) => expectedAdmin.length > 0
+        && safeEqual(Buffer.from(req.get('X-Admin-Token') || ''), expectedAdmin);
+
+    async function authenticate(req, res, next) {
+        try {
+            if (hasAdminToken(req)) {
+                req.auth = { isAdmin: true, userId: null };
+                return next();
+            }
+            const bearer = /^Bearer (.+)$/.exec(req.get('Authorization') || '');
+            const userId = bearer && verifyToken(secretKey, bearer[1]);
+            if (userId && await users.exists(userId)) {
+                req.auth = { isAdmin: false, userId };
+                return next();
+            }
+            return next(new ForbiddenError('Forbidden'));
+        } catch (err) {
+            return next(err);
+        }
+    }
+
+    const requireAdmin = [authenticate, (req, res, next) => (
+        req.auth.isAdmin ? next() : next(new ForbiddenError('Forbidden')))];
+
+    // Usuário comum só alcança o próprio recurso (`:id`); admin alcança todos.
+    const requireSelfOrAdmin = [authenticate, (req, res, next) => (
+        req.auth.isAdmin || String(req.auth.userId) === req.params.id ? next() : next(new ForbiddenError('Forbidden')))];
+
+    return { requireAdmin, requireSelfOrAdmin };
+}
+
+module.exports = { createAuth };

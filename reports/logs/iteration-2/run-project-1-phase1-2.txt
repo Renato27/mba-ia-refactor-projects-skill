@@ -1,0 +1,125 @@
+================================
+PHASE 1: PROJECT ANALYSIS
+================================
+Language:      Python (versão não declarada; `.venv` usa 3.14)
+Framework:     Flask 3.1.1 (`requirements.txt`; usado em `app.py` com `Flask(__name__)` e `Blueprint`)
+Dependencies:  flask-cors 5.0.1, werkzeug (vem com o Flask), sqlite3 (stdlib)
+Domain:        E-commerce (Produto, Usuário, Pedido, ItemPedido)
+Architecture:  Layered MVC: models/controllers/views(blueprints)/validators/middlewares/config/database, com injeção de `get_db`
+Source files:  31 files analyzed (~840 lines)
+DB tables:     produtos, usuarios, pedidos, itens_pedido (SQLite `loja.db`, criadas e populadas no boot)
+Entry point:   app.py, `python app.py` (127.0.0.1:5000; `PORT`, `HOST`, `APP_DEBUG` por env)
+Endpoints:     19 routes
+  GET /, GET /health,
+  GET /produtos, GET /produtos/busca, GET /produtos/<id>, POST /produtos, PUT /produtos/<id>, DELETE /produtos/<id>,
+  GET /usuarios, GET /usuarios/<id>, POST /usuarios, POST /login,
+  POST /pedidos, GET /pedidos, GET /pedidos/usuario/<id>, PUT /pedidos/<id>/status, GET /relatorios/vendas,
+  POST /admin/reset-db, POST /admin/query
+================================
+
+O contrato de endpoints acima será reaproveitado na validação da Fase 3.
+
+Duas limitações desta execução. O grafo codebase-memory e o Bash foram negados neste modo, então li os arquivos diretamente com Read. O total de ~840 linhas vem da soma dos arquivos que li, e assumi que os `__init__.py` estão vazios.
+
+================================
+ARCHITECTURE AUDIT REPORT
+================================
+Project: code-smells-project
+Stack:   Python + Flask 3.1.1
+Files:   31 analyzed | ~840 lines of code
+
+## Summary
+CRITICAL: 1 | HIGH: 3 | MEDIUM: 7 | LOW: 3
+Deprecated APIs: none found
+
+## Findings
+
+### [CRITICAL] Hardcoded Credentials (AP-01)
+File: database/connection.py:55-59
+Description: `SEED_USERS` grava no código senhas em texto puro (`admin123`, `123456`, `senha123`) para o usuário admin e dois clientes. Elas são inseridas em todo banco novo, inclusive em produção. Os valores são hasheados ao gravar, mas o literal continua no repositório e as credenciais são conhecidas.
+Impact: Qualquer pessoa com acesso ao repositório consegue logar como `admin@loja.com` em qualquer instalação nova.
+Recommendation: Ler as senhas do seed de variáveis de ambiente (ex.: `SEED_ADMIN_PASSWORD`) e mover o seed para um módulo próprio (T-01). Manter o valor atual só como fallback explícito de desenvolvimento, para que as credenciais semeadas continuem funcionando.
+
+### [HIGH] Fake/forgeable auth e ausência de autorização (AP-12)
+File: views/product_views.py:22-35, views/user_views.py:7-18, views/order_views.py:7-27, controllers/user_controller.py:35-52, validators/order_validator.py:8-11
+Description: Só `/admin/*` exige autenticação. `POST/PUT/DELETE /produtos`, `GET /usuarios` (lista e-mails e tipo de todos), `GET /pedidos`, `GET /pedidos/usuario/<id>`, `PUT /pedidos/<id>/status` e `GET /relatorios/vendas` são anônimos. O `login` devolve só os dados do usuário e nenhum token. O `usuario_id` do pedido vem do corpo da requisição.
+Impact: Qualquer anônimo altera ou apaga produtos, muda o status de pedidos, lê pedidos de outros usuários, cria pedidos em nome de terceiros e lê o relatório de vendas.
+Recommendation: Emitir token de usuário assinado no login com `itsdangerous`, que vem com o Flask. Criar middleware `require_auth` (usuário ou admin) e `require_admin` para as escritas e o relatório. Deixar públicos só `/`, `/health`, `/login` e `POST /usuarios`. Derivar o dono do pedido do token (T-06, T-04).
+
+### [HIGH] Configuração de runtime insegura: CORS aberto (AP-11)
+File: config/settings.py:15, .env.example:7
+Description: `CORS_ORIGINS` tem default `"*"`, passado a `CORS(app, origins=...)` em `app.py:32`. O `.env.example` também recomenda `*`.
+Impact: Qualquer site consegue chamar a API a partir do navegador de um usuário, o que facilita abuso cross-site.
+Recommendation: Mudar o default para lista vazia/restritiva (mesma origem) e exigir origens explícitas por env (T-01, T-15).
+
+### [HIGH] Escritas não atômicas / verificação de estoque fora da transação (AP-10)
+File: models/order_model.py:19-44
+Description: `create` lê produto e estoque (linhas 21-28) fora do `with db`, e só depois grava em `pedidos`, `itens_pedido` e `UPDATE produtos SET estoque = estoque - ?`. O estoque não é rechecado dentro da transação. Itens repetidos do mesmo `produto_id` são validados cada um contra o estoque cheio.
+Impact: Pedidos concorrentes, ou um pedido com o mesmo produto duas vezes, vendem acima do estoque e deixam `estoque` negativo.
+Recommendation: Fazer leitura, validação e escrita numa única transação (`BEGIN IMMEDIATE`). Agregar quantidades por produto e usar `UPDATE ... WHERE estoque >= ?` verificando `rowcount`, com rollback em falha (T-09).
+
+### [MEDIUM] Dados órfãos / integridade referencial (AP-18)
+File: database/connection.py:26-39, 62-66; models/product_model.py:29-32; models/order_model.py:64
+Description: `pedidos` e `itens_pedido` não têm `FOREIGN KEY`, e `PRAGMA foreign_keys` nunca é ativado em `get_db`. `ProductModel.delete` apaga o produto e deixa `itens_pedido.produto_id` pendurado. O fallback `"Desconhecido"` em `order_model.py:64` esconde o problema.
+Impact: Itens apontam para produtos inexistentes, e há pedidos de usuários inexistentes. Relatórios ficam inconsistentes.
+Recommendation: Declarar FKs no schema e ativar `PRAGMA foreign_keys=ON` na conexão. No delete de produto, bloquear ou tratar os itens referenciados (T-16).
+
+### [MEDIUM] Falta de paginação em listagens (AP-20)
+File: models/product_model.py:6, 48-49; models/user_model.py:9; models/order_model.py:46-51
+Description: `list_all`, `search`, `list_by_user` e `list_all` de pedidos retornam todas as linhas, sem `LIMIT`, `page` ou `limit`. A tabela de pedidos cresce sem limite.
+Impact: Memória e latência crescem com o volume de dados.
+Recommendation: Aplicar `LIMIT/OFFSET` com tamanho de página default alto. As respostas continuam iguais enquanto os dados ficam abaixo do limite (T-08).
+
+### [MEDIUM] Consultas N+1 (AP-13)
+File: models/order_model.py:21-28
+Description: O laço `for item in itens` executa um `SELECT * FROM produtos WHERE id = ?` por item do pedido.
+Impact: 1+N idas ao banco por pedido, e latência proporcional ao tamanho do pedido.
+Recommendation: Buscar todos os produtos com um único `WHERE id IN (...)` e indexar por id (T-08).
+
+### [MEDIUM] Validação de entrada ausente ou incompleta (AP-15)
+File: validators/order_validator.py:8-20, validators/product_validator.py:12-15, controllers/user_controller.py:26, 38, controllers/order_controller.py:30-36
+Description: Um corpo JSON que não seja objeto (por exemplo uma lista) faz `dados.get(...)` ou `dados["nome"]` levantar AttributeError/TypeError, que vira 500. `usuario_id` não é checado quanto a tipo nem existência. `quantidade` aceita 0 e fracionários. `PUT /pedidos/<id>/status` devolve sucesso para pedido inexistente. Não há validação de formato ou tamanho de `email`, nem de unicidade.
+Impact: 500 em entrada malformada, pedidos para usuários inexistentes, quantidades inválidas e e-mails duplicados ou inválidos.
+Recommendation: Checar `isinstance(dados, dict)` na borda, validar tipos, faixas e existência de usuário e pedido, e validar o e-mail. Os códigos de status existentes ficam preservados (T-11).
+
+### [MEDIUM] Tratamento de exceção amplo e vazamento do driver (AP-16)
+File: views/system_views.py:31-35, controllers/system_controller.py:2, 32-36
+Description: A view `health_check` captura `Exception` e monta a própria resposta de erro, em vez de usar o handler central. `SystemController` importa `sqlite3` e captura `sqlite3.Error`, então o driver vaza para a camada de controller.
+Impact: Há um formato de erro paralelo e a camada de controle fica acoplada ao driver do banco.
+Recommendation: Converter o erro de banco em `AppError` na camada de dados e deixar o handler central formatar. Manter o corpo `{"status":"erro",...}` do `/health` por um handler específico (T-07).
+
+### [MEDIUM] Responsabilidade misplaced em database/connection.py (AP-19)
+File: database/connection.py:7-59, 75-90
+Description: O módulo de conexão também define o schema, os dados de seed (produtos e usuários) e importa `utils.security.hash_password` para semear usuários.
+Impact: Conexão, schema e seed misturados dificultam testar e alterar cada um isoladamente.
+Recommendation: Separar em `database/connection.py`, `database/schema.py` e `database/seed.py` (T-03).
+
+### [MEDIUM] Lógica duplicada (AP-14)
+File: controllers/user_controller.py:24-30, 36-42; controllers/order_controller.py:31-32; validators/order_validator.py:6-7; validators/product_validator.py:8-9
+Description: O bloco `if not dados: raise ValidationError("Dados inválidos")` e as checagens `isinstance(..., str)` se repetem em `create` e `login` do usuário, no pedido e no produto.
+Impact: Correções de validação precisam ser replicadas e podem divergir.
+Recommendation: Extrair um validador de corpo de requisição e de campos de texto em `validators/common.py` (T-11).
+
+### [LOW] Números e strings mágicos (AP-22)
+File: database/connection.py:23, 29, 56-58; models/order_model.py:64; middlewares/auth.py:13; config/settings.py:14
+Description: Os literais `'cliente'`, `'pendente'` e `'admin'` repetem as constantes de `constants.py:9,13`. `"Desconhecido"`, o nome do header `"X-Admin-Token"` e o default `"producao"` são strings soltas.
+Impact: Mudar uma regra exige procurar cada cópia.
+Recommendation: Referenciar as constantes existentes e criar constantes nomeadas para os demais valores (T-14).
+
+### [LOW] Nomes que sombreiam builtins (AP-23)
+File: views/product_views.py:19, 28, 33; views/user_views.py:11
+Description: Os parâmetros dos handlers se chamam `id`, que sombreia o builtin `id`.
+Impact: Risco de bug e menor legibilidade.
+Recommendation: Renomear para `produto_id` e `usuario_id` mantendo o conversor `<int:...>` na rota (T-14).
+
+### [LOW] Condição verbosa e redundante (AP-25)
+File: validators/order_validator.py:12
+Description: `if not itens or len(itens) == 0` repete a mesma condição duas vezes. A checagem `isinstance(itens, list)` só vem depois, na linha 14.
+Impact: Ruído e ordem de validação confusa.
+Recommendation: Simplificar para `if not itens` e validar o tipo primeiro (T-14).
+
+================================
+Total: 14 findings
+================================
+
+Phase 2 complete. Proceed with refactoring (Phase 3)? [y/n]

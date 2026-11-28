@@ -1,8 +1,7 @@
 import logging
-import sqlite3
 
 from constants import API_VERSION
-from errors import AppError, ValidationError
+from errors import DatabaseError, HealthCheckError, ValidationError
 
 log = logging.getLogger(__name__)
 
@@ -13,10 +12,14 @@ class SystemController:
         self.environment = environment
 
     def health(self):
+        try:
+            counts = self.system.counts()
+        except DatabaseError as exc:
+            raise HealthCheckError("Falha ao consultar o banco") from exc
         return {
             "status": "ok",
             "database": "connected",
-            "counts": self.system.counts(),
+            "counts": counts,
             "versao": API_VERSION,
             "ambiente": self.environment,
         }
@@ -26,11 +29,7 @@ class SystemController:
         log.warning("BANCO DE DADOS RESETADO")
 
     def run_query(self, dados):
-        sql = (dados or {}).get("sql", "")
+        sql = dados.get("sql", "") if isinstance(dados, dict) else ""
         if not sql:
             raise ValidationError("Query não informada")
-        try:
-            return self.system.run_query(sql)
-        except sqlite3.Error:
-            log.exception("admin query failed")
-            raise AppError("Erro ao executar a query")
+        return self.system.run_query(sql)

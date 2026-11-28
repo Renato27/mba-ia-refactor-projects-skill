@@ -1,0 +1,58 @@
+================================
+PHASE 3: REFACTORING COMPLETE
+================================
+## New Project Structure
+```
+src/
+  app.js                       # launcher (`npm start`): config, db, schema, listen(port, host)
+  createApp.js                 # composition root (x-powered-by desligado, injeção de dependências)
+  config/index.js              # env: PORT, HOST, DATABASE_PATH, ADMIN_TOKEN, senhas, paginação
+  constants.js                 # status, mensagens de erro, rótulos
+  database/index.js            # Database com mutex + handle de transação; schema e seed
+  models/                      # SQL só aqui
+    user / course / enrollment / payment / auditLog .model.js
+    report.model.js            # NOVO: query do relatório, saiu de enrollment.model.js
+  controllers/
+    checkout.controller.js     # só orquestra o checkout (não conhece mais `db`)
+    user.controller.js         # agora com authenticateOrRegister / authenticate / register
+    report.controller.js
+  routes/ (index, checkout, admin, user)
+  middlewares/ (auth, errorHandler)
+  validators/ (checkout, pagination)
+  services/paymentGateway.service.js
+  utils/ (logger, password)
+  errors.js
+.env.example                   # + HOST, NEW_USER_DEFAULT_PASSWORD, DEFAULT/MAX_PAGE_SIZE
+```
+Nenhum arquivo foi apagado. Só `report.model.js` é novo. Não houve commit.
+
+## Findings Resolved
+- AP-10 (transação com conexão compartilhada) → `Database` agora usa mutex assíncrono. `transaction` segura o mutex e entrega um handle próprio, e o comentário `shortcut:` foi removido (T-09).
+- AP-11 (config insegura) → `HOST` configurável com padrão `127.0.0.1`. `x-powered-by` desligado (T-01, T-15).
+- AP-16 (stack no erro 4xx) → o handler central responde o mesmo status com texto puro, sem stack (T-07).
+- AP-20 (sem paginação padrão) → padrão de 100 cursos e máximo de 500, via `DEFAULT_PAGE_SIZE` e `MAX_PAGE_SIZE` (T-08).
+- AP-19 (responsabilidade fora do lugar) → query do relatório foi para `ReportModel`. Autenticação e registro foram para `UserController`. `CheckoutController` recebe `runInTransaction` em vez de `db` (T-03).
+- AP-22 (magic strings) → constantes nomeadas. O seed deriva os ids dos `lastID` e o valor do pagamento vem do preço do curso (T-14).
+- **Não resolvidos, com motivo:**
+  - AP-01 (parcial): as senhas de seed e de usuário novo agora vêm de `SEED_USER_PASSWORD` e `NEW_USER_DEFAULT_PASSWORD`. Os fallbacks `'123'` e `'123456'` continuam em `src/config/index.js:2-3`, por sua observação 2, e o boot emite aviso quando eles são usados. Sem env definida, as senhas conhecidas valem em qualquer ambiente.
+  - AP-10 (parcial): o usuário novo continua sendo gravado antes da cobrança. Com cartão recusado ele fica órfão. A baseline mostra que o retry com o mesmo e-mail e outra senha devolve 401, e corrigir isso mudaria essa resposta (observação 1).
+  - AP-15: não adicionei validação nova. Na baseline, `c_id` objeto/array/float/negativo dá 404, `c_id: true` dá 200, e e-mail sem `@`, cartão com letras e senha de 5000 caracteres dão 200. `DELETE /api/users/abc` dá 200. Rejeitar qualquer um mudaria status que o original devolvia, e nenhum caso derrubou o original.
+  - AP-20 (parcial): a paginação vale por curso. Os alunos de um mesmo curso continuam sem limite dentro da resposta.
+
+## Intentional Behavior Changes
+- JSON de corpo inválido (e outros 4xx do Express): mesmo status (400), mas o corpo era uma página HTML com stack trace e caminhos internos. Agora é `Bad Request`. Correção de vazamento de informação.
+- Escuta padrão em `127.0.0.1` em vez de todas as interfaces. Para expor, defina `HOST=0.0.0.0`. O comando `npm start` e a porta padrão 3000 não mudaram.
+- Cabeçalho `X-Powered-By` removido das respostas.
+- `limit` do relatório acima de `MAX_PAGE_SIZE` (500) é reduzido a 500, e sem `limit` aplica-se 100. As respostas são idênticas enquanto houver menos de 100 cursos.
+- Todo o resto (status e corpo, com e sem `X-Admin-Token`) ficou igual à baseline.
+
+## Validation
+  ✓ Application boots without errors (log sem `Error`, `Traceback`, `Deprecation` ou rejeição não tratada; só o aviso das senhas de dev)
+  ✓ All endpoints respond (45/45 status match baseline, incluindo anônimo e token errado → 403)
+  ✓ Response bodies match baseline except intentional changes (únicas diferenças: as 2 respostas de JSON inválido)
+  ✗ Zero catalog anti-patterns remaining (restam AP-01 parcial, AP-10 parcial, AP-15 e AP-20 parcial, descritos acima; sem SQL fora de models/database, sem import para cima, sem `console` fora do logger, AP-17 sem ocorrências)
+================================
+
+Também rodei um teste de concorrência fora do projeto. Foram 20 checkouts simultâneos mais 3 leituras do relatório, e deram 21 users, 21 enrollments e 21 payments. Uma transação que falha no meio de 10 escritas concorrentes só desfez as próprias linhas. Com `SEED_USER_PASSWORD=s` o login do seed com `'123'` dá 401 e com `s` dá 200, e `MAX_PAGE_SIZE=1` limitou o relatório a 1 curso.
+
+Não consultei documentação do Express além do `finalhandler` instalado (`node_modules/finalhandler/index.js:176-178`). Não verifiquei clientes externos que dependam de o servidor escutar em todas as interfaces. O diretório temporário e o processo de teste foram removidos. Os arquivos fora de `ecommerce-api-legacy/` que já apareciam modificados no `git status` não foram tocados.

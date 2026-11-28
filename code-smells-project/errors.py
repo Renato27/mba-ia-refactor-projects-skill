@@ -6,6 +6,9 @@ class AppError(Exception):
         self.message = message
         self.extra = extra or {}
 
+    def body(self):
+        return {"erro": self.message, **self.extra}
+
 
 class ValidationError(AppError):
     status_code = 400
@@ -21,3 +24,18 @@ class ForbiddenError(AppError):
 
 class NotFoundError(AppError):
     status_code = 404
+
+
+class ConflictError(AppError):
+    status_code = 409
+
+
+class DatabaseError(AppError):
+    status_code = 500
+
+
+class HealthCheckError(AppError):
+    status_code = 500
+
+    def body(self):
+        return {"status": "erro", "detalhes": self.message}

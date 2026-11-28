@@ -1,0 +1,68 @@
+================================
+PHASE 3: REFACTORING COMPLETE
+================================
+## New Project Structure
+```
+app.py                 # create_app() + launcher (python app.py, PORT/HOST por env)
+config/settings.py     # Settings: env, CORS vazio por padrão, TTL de token, paginação, senhas de seed
+constants.py           # constantes nomeadas (status, tipos, header admin, paginação)
+errors.py              # AppError + Validation/Unauthorized/Forbidden/NotFound/Database/HealthCheck (cada um com body())
+database/
+  connection.py        # get_db (PRAGMA foreign_keys=ON), close_db, init_db
+  schema.py            # DDL com FOREIGN KEY (novo)
+  seed.py              # dados de seed (novo)
+models/                # só SQL; order_model.create numa transação BEGIN IMMEDIATE, sem N+1
+controllers/           # casos de uso; access.py = dono-ou-admin (novo)
+views/                 # blueprints finos; guards via auth.required / auth.admin_only
+middlewares/           # auth.py (Auth, require_admin, current_user), error_handler.py
+validators/            # common (paginação, require_body), user_validator (novo)
+utils/security.py      # hash de senha, migração de hash legado, token assinado (itsdangerous)
+```
+
+## Findings Resolved
+- Hardcoded Credentials (AP-01) → as senhas de seed vêm de `SEED_ADMIN_PASSWORD`, `SEED_JOAO_PASSWORD` e `SEED_MARIA_PASSWORD`. Como você pediu, os valores antigos continuam como fallback de desenvolvimento, com warning no log. O literal ainda existe em `config/settings.py:SEED_PASSWORDS`, então este item está **parcialmente** resolvido (veja Leftovers).
+- Auth forjável/ausente (AP-12) → `POST /login` devolve o campo extra `token`, assinado e com expiração. O guard aceita `Authorization: Bearer` ou `X-Admin-Token`. Escritas de produto, `GET /usuarios`, `GET /pedidos`, `PUT /pedidos/<id>/status` e `GET /relatorios/vendas` são só para admin. `GET /usuarios/<id>`, `GET /pedidos/usuario/<id>` e `POST /pedidos` são do dono ou do admin.
+- CORS aberto (AP-11) → o default é nenhuma origem. Só `CORS_ORIGINS` libera origens. Verifiquei que uma requisição com `Origin` externo não recebe `Access-Control-Allow-Origin`.
+- Escrita não atômica (AP-10) → leitura, validação e escrita do pedido rodam em uma única transação `BEGIN IMMEDIATE`. Itens repetidos do mesmo produto agregam o estoque. Com 20 pedidos simultâneos sobre estoque 8, foram criados 8 pedidos e o estoque ficou em 0.
+- Integridade referencial (AP-18) → FKs no schema novo e `PRAGMA foreign_keys=ON` em toda conexão. Pedido para usuário inexistente retorna 400. Produto referenciado por itens é desativado (`ativo=0`) em vez de apagado, e `DELETE` continua retornando 200.
+- Paginação (AP-20) → `limit` e `offset` opcionais em todas as listagens, com default 100 e máximo 500, ambos configuráveis. Envelope e chaves não mudam.
+- N+1 (AP-13) → uma única consulta `IN (...)` para os produtos do pedido.
+- Validação (AP-15) → corpo JSON que não é objeto agora dá 400 em vez de 500. `usuario_id` com tipo inválido dá 400, e usuário inexistente também (400). Paginação inválida dá 400.
+- Exceções amplas e driver vazando (AP-16) → o `try/except` da view `/health` e o `sqlite3` do controller saíram. Os models levantam `DatabaseError` e o handler central formata. O corpo `{"status":"erro","detalhes":...}` do `/health` foi preservado.
+- Responsabilidade fora do lugar (AP-19) → `database/connection.py` foi dividido em connection, schema e seed.
+- Lógica duplicada (AP-14) → `require_body`, `validators/user_validator.py` e `validate_status` centralizam as checagens repetidas.
+- Magic strings (AP-22), `id` sombreando builtin (AP-23) e condição redundante (AP-25) → constantes nomeadas, parâmetros renomeados para `produto_id` e `usuario_id`, e `if not itens` simplificado.
+
+## Intentional Behavior Changes
+- `POST /login` ganha o campo `token` (aditivo). Nenhum outro campo mudou.
+- Chamadas anônimas às rotas protegidas retornam 401. Usuário comum em rota de outro usuário ou de admin retorna 403. Rotas públicas: `/`, `/health`, `/login`, `POST /usuarios`, `GET /produtos`, `GET /produtos/busca` e `GET /produtos/<id>`. `/admin/*` continua 403 sem o token de admin.
+- Com `X-Admin-Token`, os status e corpos do baseline se mantêm, exceto:
+  - `POST /usuarios` e `POST /pedidos` com corpo JSON array: 500 → 400 `{"erro":"Dados inválidos"}`. O original quebrava.
+  - `GET /pedidos` depois de apagar um produto que tinha pedidos: o item mostra o nome real em vez de `"Desconhecido"`, porque o produto foi desativado e não apagado. O status do `DELETE` é o mesmo.
+  - `POST /pedidos` para `usuario_id` inexistente: 201 → 400 `{"erro":"Usuário X não encontrado","sucesso":false}` (integridade referencial).
+  - `POST /pedidos` com o mesmo produto repetido além do estoque: antes deixava estoque negativo, agora retorna 400 de estoque insuficiente.
+- O CORS passa a ser restritivo por padrão.
+- Seed: sem as variáveis `SEED_*_PASSWORD`, o app usa os valores antigos e registra warning, como você pediu.
+- Tamanho mínimo de senha não foi alterado.
+
+## Validation
+  ✓ Application boots without errors
+  ✓ All endpoints respond (49/51 match baseline status codes; os 2 diferentes são os 500→400 listados acima)
+  ✓ Response bodies match baseline except intentional changes
+  ✗ Zero catalog anti-patterns remaining (leftovers abaixo)
+
+Leftovers do catálogo:
+- **AP-01:** os valores antigos de seed continuam como fallback literal em `config/settings.py`. Isso é exigência sua para os logins documentados continuarem funcionando. Para zerar o item, remova o fallback e defina as três variáveis `SEED_*_PASSWORD`.
+- **AP-15 (parcial):** preservei de propósito, pela sua regra (1), os comportamentos que o original aceitava com status 2xx:
+  - `quantidade` 0 ou fracionária;
+  - `PUT /pedidos/<id>/status` para pedido inexistente retorna 200;
+  - e-mail sem validação de formato ou unicidade.
+  Rejeitar essas entradas mudaria status que hoje são 200/201.
+- **Bancos existentes:** `CREATE TABLE IF NOT EXISTS` não adiciona FKs a um `loja.db` já criado. Nele, a integridade vem das checagens em código (usuário existente e desativação de produto).
+
+Notas de execução:
+- O grafo codebase-memory e parte do Bash foram negados neste modo. Li os arquivos direto e rodei a validação com curl.
+- Eu mesmo executei o trabalho, sem delegar a subagentes.
+- Não fiz commit, como você pediu.
+- Não testei sob carga real nem com um WSGI de produção.
+- O README e os relatórios em `reports/` não foram atualizados para refletir esta iteração.

@@ -7,7 +7,9 @@ from errors import AppError
 def register_error_handlers(app):
     @app.errorhandler(AppError)
     def handle_app_error(e):
-        return jsonify({"erro": e.message, **e.extra}), e.status_code
+        if e.status_code >= 500:
+            app.logger.error("%s", e.message, exc_info=e.__cause__)
+        return jsonify(e.body()), e.status_code
 
     @app.errorhandler(Exception)
     def handle_unexpected(e):

@@ -1,26 +1,24 @@
-const { PAYMENT_STATUS } = require('../constants');
+const { UNKNOWN_STUDENT } = require('../constants');
 
 class ReportController {
-    constructor({ enrollments }) { this.enrollments = enrollments; }
+    constructor({ reports }) { this.reports = reports; }
 
     async financialReport(pagination) {
-        const rows = await this.enrollments.reportRows(pagination);
-        const byCourse = new Map();
+        const { courses, students, revenue } = await this.reports.financial(pagination);
+        const revenueByCourse = new Map(revenue.map((row) => [row.course_id, row.total]));
+        const studentsByCourse = new Map(courses.map((course) => [course.id, []]));
 
-        for (const row of rows) {
-            if (!byCourse.has(row.course_id)) {
-                byCourse.set(row.course_id, { course: row.course, revenue: 0, students: [] });
-            }
-            if (row.enrollment_id === null) continue;
-
-            const entry = byCourse.get(row.course_id);
-            if (row.status === PAYMENT_STATUS.PAID) entry.revenue += row.amount;
-            entry.students.push({
-                student: row.student === null ? 'Unknown' : row.student,
+        for (const row of students) {
+            studentsByCourse.get(row.course_id).push({
+                student: row.student === null ? UNKNOWN_STUDENT : row.student,
                 paid: row.amount === null ? 0 : row.amount,
             });
         }
-        return [...byCourse.values()];
+        return courses.map((course) => ({
+            course: course.title,
+            revenue: revenueByCourse.get(course.id) || 0,
+            students: studentsByCourse.get(course.id),
+        }));
     }
 }
 

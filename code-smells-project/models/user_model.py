@@ -5,8 +5,10 @@ class UserModel:
     def __init__(self, get_db):
         self._db = get_db
 
-    def list_all(self):
-        return [dict(r) for r in self._db().execute(f"SELECT {PUBLIC_COLUMNS} FROM usuarios")]
+    def list_all(self, limit, offset):
+        rows = self._db().execute(
+            f"SELECT {PUBLIC_COLUMNS} FROM usuarios ORDER BY id LIMIT ? OFFSET ?", (limit, offset))
+        return [dict(r) for r in rows]
 
     def get(self, usuario_id):
         row = self._db().execute(

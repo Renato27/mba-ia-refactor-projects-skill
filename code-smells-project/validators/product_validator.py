@@ -7,6 +7,8 @@ def validate_product(dados, creating):
     """Return the cleaned product fields. Name/category rules apply on create only (as in the original)."""
     if not dados:
         raise ValidationError("Dados inválidos")
+    if not isinstance(dados, dict):
+        raise ValidationError("Nome é obrigatório")  # same message the original gave for a JSON array
     for campo, msg in (("nome", "Nome é obrigatório"), ("preco", "Preço é obrigatório"),
                        ("estoque", "Estoque é obrigatório")):
         if campo not in dados:
@@ -18,7 +20,7 @@ def validate_product(dados, creating):
         raise ValidationError("Nome inválido")
     if not is_number(preco):
         raise ValidationError("Preço inválido")
-    if not is_number(estoque):
+    if not isinstance(estoque, int) or isinstance(estoque, bool):
         raise ValidationError("Estoque inválido")
     if preco < 0:
         raise ValidationError("Preço não pode ser negativo")

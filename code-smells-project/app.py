@@ -1,4 +1,5 @@
 import logging
+from functools import partial
 
 from flask import Flask
 from flask_cors import CORS
@@ -9,11 +10,14 @@ from controllers.product_controller import ProductController
 from controllers.system_controller import SystemController
 from controllers.user_controller import UserController
 from database.connection import close_db, get_db, init_db
+from middlewares.auth import Auth
 from middlewares.error_handler import register_error_handlers
 from models.order_model import OrderModel
 from models.product_model import ProductModel
 from models.system_model import SystemModel
 from models.user_model import UserModel
+from utils.security import issue_token
+from validators.common import PageLimits
 from views.order_views import build_order_blueprint
 from views.product_views import build_product_blueprint
 from views.system_views import build_system_blueprint
@@ -28,15 +32,20 @@ def create_app(settings=None):
 
     app = Flask(__name__)
     app.config.update(SECRET_KEY=settings.secret_key, DATABASE_PATH=settings.database_path,
-                      ADMIN_TOKEN=settings.admin_token)
+                      ADMIN_TOKEN=settings.admin_token, TOKEN_TTL=settings.token_ttl)
     CORS(app, origins=settings.cors_origins)
     app.teardown_appcontext(close_db)
     with app.app_context():
-        init_db()
+        init_db(settings.seed_passwords)
 
-    app.register_blueprint(build_product_blueprint(ProductController(ProductModel(get_db))))
-    app.register_blueprint(build_user_blueprint(UserController(UserModel(get_db))))
-    app.register_blueprint(build_order_blueprint(OrderController(OrderModel(get_db))))
+    users = UserModel(get_db)
+    auth = Auth(users)
+    page_limits = PageLimits(settings.page_size, settings.max_page_size)
+    issue = partial(issue_token, settings.secret_key)
+    app.register_blueprint(build_product_blueprint(
+        ProductController(ProductModel(get_db), page_limits), auth))
+    app.register_blueprint(build_user_blueprint(UserController(users, issue, page_limits), auth))
+    app.register_blueprint(build_order_blueprint(OrderController(OrderModel(get_db), page_limits), auth))
     app.register_blueprint(build_system_blueprint(
         SystemController(SystemModel(get_db), settings.environment)))
     register_error_handlers(app)

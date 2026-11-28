@@ -1,16 +1,21 @@
 from flask import Blueprint, jsonify, request
 
+from middlewares.auth import current_user
 
-def build_user_blueprint(ctrl):
+
+def build_user_blueprint(ctrl, auth):
     bp = Blueprint("usuarios", __name__)
 
     @bp.get("/usuarios")
+    @auth.admin_only
     def listar_usuarios():
-        return jsonify({"dados": ctrl.list(), "sucesso": True}), 200
+        usuarios = ctrl.list(request.args.get("limit"), request.args.get("offset"))
+        return jsonify({"dados": usuarios, "sucesso": True}), 200
 
-    @bp.get("/usuarios/<int:id>")
-    def buscar_usuario(id):
-        return jsonify({"dados": ctrl.get(id), "sucesso": True}), 200
+    @bp.get("/usuarios/<int:usuario_id>")
+    @auth.required
+    def buscar_usuario(usuario_id):
+        return jsonify({"dados": ctrl.get(usuario_id, current_user()), "sucesso": True}), 200
 
     @bp.post("/usuarios")
     def criar_usuario():

@@ -1,0 +1,92 @@
+================================
+PHASE 3: REFACTORING COMPLETE
+================================
+## New Project Structure
+```
+app.py                 # create_app() + launcher (python app.py, PORT/HOST por env)
+config/settings.py     # Settings: env, CORS vazio por padrão, TTL de token, paginação, senhas de seed (demo só fora de produção)
+constants.py           # constantes nomeadas (status, tipos, ambientes, header admin, paginação)
+errors.py              # AppError + Validation/Unauthorized/Forbidden/NotFound/Conflict/Database/HealthCheck (cada um com body())
+database/
+  connection.py        # get_db (PRAGMA foreign_keys=ON), close_db, init_db
+  schema.py            # DDL com FOREIGN KEY
+  seed.py              # dados de seed; usuário sem senha configurada não é criado
+models/                # só SQL; order_model.create em transação BEGIN IMMEDIATE, sem N+1
+controllers/           # casos de uso; access.py = dono-ou-admin
+views/                 # blueprints finos; guards via auth.required / auth.admin_only
+middlewares/           # auth.py (Auth, require_admin, current_user), error_handler.py
+validators/            # common (paginação, require_body), user_validator, order_validator, product_validator
+utils/security.py      # hash de senha, migração de hash legado, token assinado (itsdangerous)
+```
+
+## Findings Resolved
+- Hardcoded Credentials (AP-01) → as senhas de seed vêm de `SEED_ADMIN_PASSWORD`, `SEED_JOAO_PASSWORD` e `SEED_MARIA_PASSWORD`. Os valores demo só valem quando `APP_ENV` não é production (o default agora é `development`), e com warning. Em produção sem as variáveis, o usuário de seed não é criado.
+- Auth forjável/ausente (AP-12) → `POST /login` devolve o campo extra `token` assinado e com expiração. O guard aceita `Authorization: Bearer` ou `X-Admin-Token`. Escritas de produto, `GET /usuarios`, `GET /pedidos`, `PUT /pedidos/<id>/status` e `GET /relatorios/vendas` são só para admin. `GET /usuarios/<id>`, `GET /pedidos/usuario/<id>` e `POST /pedidos` são do dono ou do admin.
+- CORS aberto (AP-11) → o default é nenhuma origem. Só `CORS_ORIGINS` libera origens.
+- Escrita não atômica (AP-10) → leitura, validação e escrita do pedido rodam em uma única transação `BEGIN IMMEDIATE`. Uma falha não deixa nada gravado. Itens repetidos do mesmo produto agregam o estoque.
+- Integridade referencial (AP-18) → FKs no schema novo e `PRAGMA foreign_keys=ON` em toda conexão. Pedido para usuário inexistente retorna 400. Produto referenciado por itens é desativado (`ativo=0`) em vez de apagado. Em um `loja.db` já existente, o `CREATE TABLE IF NOT EXISTS` não adiciona FKs. Nele a integridade vem do código, como o T-16 prevê, e todo caminho de escrita a garante.
+- Paginação (AP-20) → `limit` e `offset` opcionais em todas as listagens, com default 100 e máximo 500, configuráveis.
+- N+1 (AP-13) → uma única consulta `IN (...)` para os produtos do pedido.
+- Validação (AP-15), agora completa:
+  - `quantidade` deve ser inteiro maior que 0.
+  - `estoque` deve ser inteiro.
+  - `usuario_id` deve ser inteiro.
+  - e-mail precisa ter formato válido.
+  - e-mail duplicado retorna 409.
+  - `PUT /pedidos/<id>/status` em pedido inexistente retorna 404.
+  - corpo JSON que não é objeto retorna 400.
+  - paginação inválida retorna 400.
+- Exceções amplas e driver vazando (AP-16) → os models levantam `DatabaseError` e o handler central formata. O corpo `{"status":"erro",...}` do `/health` foi preservado.
+- Responsabilidade fora do lugar (AP-19) → `database/connection.py` foi dividido em connection, schema e seed.
+- Lógica duplicada (AP-14) → `require_body`, `user_validator` e `validate_status` centralizam as checagens repetidas.
+- Magic strings (AP-22), `id` sombreando builtin (AP-23) e condição redundante (AP-25) → constantes nomeadas, parâmetros renomeados e `if not itens` simplificado.
+- Senha em texto puro legada (AP-04) → a comparação em tempo constante existe só para migrar para scrypt no primeiro login. Isso é remediação, e verifiquei que a senha vira `scrypt:` depois do login.
+
+## Intentional Behavior Changes
+- `POST /login` ganha o campo `token` (aditivo).
+- `GET /health` retorna `"ambiente":"development"` por padrão, em vez de `"producao"`. O default de `APP_ENV` mudou para o ambiente de desenvolvimento, para o contrato dos seeds demo. `APP_ENV=production` mantém o valor informado.
+- Anônimo nas rotas protegidas retorna 401. Usuário comum em rota de outro usuário ou de admin retorna 403. `/admin/*` continua 403 sem o token de admin. Rotas públicas: `/`, `/health`, `/login`, `POST /usuarios`, `GET /produtos`, `GET /produtos/busca` e `GET /produtos/<id>`.
+- CORS restritivo por padrão.
+- Seed: demo só fora de produção. Em produção, usuário sem a variável `SEED_*_PASSWORD` correspondente não é criado.
+- Correções de validação (AP-15) para entradas que o original aceitava por engano:
+  - corpo JSON array em `POST /usuarios` e `POST /pedidos`: 500 → 400;
+  - `quantidade` 0, negativa ou fracionária → 400;
+  - `estoque` fracionário → 400;
+  - `usuario_id` em string → 400;
+  - `usuario_id` inexistente → 400;
+  - e-mail malformado → 400;
+  - e-mail duplicado → 409;
+  - status de pedido inexistente → 404;
+  - limite de paginação inválido → 400.
+- Integridade (T-16, AP-10): `DELETE /produtos/<id>` de produto com pedidos continua 200, mas o produto é desativado, então `GET /pedidos` mostra o nome real em vez de `"Desconhecido"`. Itens repetidos acima do estoque agora retornam 400.
+- Requisições válidas e erros já tratados com `X-Admin-Token` são idênticos ao baseline, exceto o campo `token` no login e o `ambiente` do `/health`. O tamanho mínimo de senha não mudou: `senha: "1"` ainda cria usuário (201).
+
+## Validation
+  ✓ Application boots without errors
+  ✓ All endpoints respond (49/51 match baseline status codes; os 2 diferentes são os 500→400 de corpo JSON array, listados acima)
+  ✓ Response bodies match baseline except intentional changes
+  ✓ Zero catalog anti-patterns remaining
+
+Evidências desta revalidação:
+- **Baseline:** gerado a partir do `HEAD`, na mesma porta e com o mesmo script de smoke.
+- **Anônimo:** 401 em todas as rotas protegidas e 403 em `/admin/*`. `/`, `/health` e `GET /produtos` seguem 200.
+- **Bearer de usuário comum:**
+  - o próprio usuário e os próprios pedidos retornam 200;
+  - o usuário de outro, os pedidos de outro, `GET /usuarios`, `GET /pedidos`, o relatório, escrita de produto e status de pedido retornam 403;
+  - `POST /pedidos` retorna 201 para si e 403 para outro usuário;
+  - `/admin/query` retorna 403.
+- **Concorrência:** 20 pedidos simultâneos de 1 unidade sobre estoque 8 vendeu 8 e terminou com estoque 0.
+- **Seed em produção:** sem senhas, 0 usuários, 10 produtos e o login demo dá 401. Com `SEED_ADMIN_PASSWORD`, só o admin existe, o login dele dá 200 e a senha demo dá 401.
+- **CORS:** `Origin` externo não recebe `Access-Control-Allow-Origin`.
+- **Re-scan do catálogo:**
+  - Os sinais dos APs de SQL, segredos, hash fraco, debug, `print` e `except:` não deram nenhum hit.
+  - Só há SQL em `models/` e `database/`.
+  - Não há import de Flask em models, controllers, validators ou utils.
+  - Os dois `f"...{tabela}"` de `models/system_model.py` usam nomes de tabela fixos, não entrada de usuário. Isso segue o T-02.
+
+Limites e riscos:
+- O grafo codebase-memory foi negado nesta sessão, então li os arquivos direto.
+- Não testei sob carga real nem com um WSGI de produção.
+- Como a chave de assinatura é aleatória sem `SECRET_KEY`, os tokens de usuário expiram ao reiniciar o app.
+- Não fiz commit.
+- O README e os relatórios em `reports/` não foram atualizados para refletir esta iteração.

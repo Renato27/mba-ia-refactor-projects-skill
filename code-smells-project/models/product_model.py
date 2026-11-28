@@ -1,12 +1,18 @@
+ACTIVE = "COALESCE(ativo, 1) = 1"
+
+
 class ProductModel:
     def __init__(self, get_db):
         self._db = get_db
 
-    def list_all(self):
-        return [dict(r) for r in self._db().execute("SELECT * FROM produtos")]
+    def list_all(self, limit, offset):
+        rows = self._db().execute(
+            f"SELECT * FROM produtos WHERE {ACTIVE} ORDER BY id LIMIT ? OFFSET ?", (limit, offset))
+        return [dict(r) for r in rows]
 
     def get(self, produto_id):
-        row = self._db().execute("SELECT * FROM produtos WHERE id = ?", (produto_id,)).fetchone()
+        row = self._db().execute(
+            f"SELECT * FROM produtos WHERE id = ? AND {ACTIVE}", (produto_id,)).fetchone()
         return dict(row) if row else None
 
     def create(self, nome, descricao, preco, estoque, categoria):
@@ -27,12 +33,18 @@ class ProductModel:
             )
 
     def delete(self, produto_id):
+        """Hard delete; a product that appears in order items is deactivated so order history stays intact."""
         db = self._db()
         with db:
-            db.execute("DELETE FROM produtos WHERE id = ?", (produto_id,))
+            referenced = db.execute(
+                "SELECT 1 FROM itens_pedido WHERE produto_id = ? LIMIT 1", (produto_id,)).fetchone()
+            if referenced:
+                db.execute("UPDATE produtos SET ativo = 0 WHERE id = ?", (produto_id,))
+            else:
+                db.execute("DELETE FROM produtos WHERE id = ?", (produto_id,))
 
-    def search(self, termo, categoria=None, preco_min=None, preco_max=None):
-        clauses, params = [], []
+    def search(self, termo, categoria, preco_min, preco_max, limit, offset):
+        clauses, params = [ACTIVE], []
         if termo:
             clauses.append("(nome LIKE ? OR descricao LIKE ?)")
             params += [f"%{termo}%", f"%{termo}%"]
@@ -45,5 +57,5 @@ class ProductModel:
         if preco_max:
             clauses.append("preco <= ?")
             params.append(preco_max)
-        sql = "SELECT * FROM produtos" + (" WHERE " + " AND ".join(clauses) if clauses else "")
-        return [dict(r) for r in self._db().execute(sql, params)]
+        sql = "SELECT * FROM produtos WHERE " + " AND ".join(clauses) + " ORDER BY id LIMIT ? OFFSET ?"
+        return [dict(r) for r in self._db().execute(sql, params + [limit, offset])]

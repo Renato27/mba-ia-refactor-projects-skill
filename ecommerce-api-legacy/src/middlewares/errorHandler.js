@@ -1,3 +1,4 @@
+const { STATUS_CODES } = require('node:http');
 const { AppError } = require('../errors');
 const logger = require('../utils/logger');
 
@@ -7,8 +8,8 @@ const asyncHandler = (fn) => (req, res, next) => Promise.resolve(fn(req, res, ne
 function errorHandler(err, req, res, next) {
     if (res.headersSent) return next(err);
     if (err instanceof AppError) return res.status(err.status).send(err.message);
-    // Erros 4xx de middlewares do Express (ex.: JSON inválido) seguem o handler padrão do Express.
-    if (err.status && err.status < 500) return next(err);
+    // Erros 4xx de middlewares do Express (ex.: JSON inválido): mesmo status, sem stack trace.
+    if (err.status && err.status < 500) return res.status(err.status).send(STATUS_CODES[err.status] || 'Bad Request');
     logger.error(err.stack || String(err));
     return res.status(500).send('Erro interno');
 }

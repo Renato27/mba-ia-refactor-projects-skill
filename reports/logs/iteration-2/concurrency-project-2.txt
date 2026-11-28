@@ -1,0 +1,1 @@
+[{"course":"Clean Architecture","revenue":20937,"students":21},{"course":"Docker","revenue":0,"students":0}]
