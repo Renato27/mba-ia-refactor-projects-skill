@@ -211,7 +211,7 @@ seed.py                       seed.py (hash novo)
 | Domínio descrito corretamente | ✅ E-commerce (Produto, Usuário, Pedido) | ✅ LMS/checkout (User, Course, Enrollment, Payment) | ✅ Task Manager (Task, User, Category) |
 | Nº de arquivos condiz com a realidade | ✅ 4 | ✅ 3 | ✅ 15 `.py` |
 | **Fase 2:** Relatório segue o template | ✅ | ✅ | ✅ |
-| Cada finding tem arquivo e linhas exatos | ✅ (conferi por amostragem com `sed -n`) | ✅ | ✅ |
+| Cada finding tem arquivo e linhas exatos | ✅ (6 citações conferidas no commit original) | ✅ (6 conferidas) | ✅ (7 conferidas) |
 | Ordenado CRITICAL → LOW | ✅ | ✅ | ✅ |
 | Mínimo de 5 findings | ✅ 22 | ✅ 20 | ✅ 21 |
 | APIs deprecated (se aplicável) | ✅ checado: nenhuma | ✅ checado: nenhuma | ✅ 2 encontradas |
@@ -234,6 +234,8 @@ Validação independente da feita pela skill: os mesmos smoke scripts ([`validat
 - `after-project-N.txt`: refatorada, sem `ADMIN_TOKEN`
 - `after-project-N-with-admin-token.txt`: refatorada, com `ADMIN_TOKEN`
 - `run-project-N-phase1-2.txt` e `run-project-N-phase3.txt`: saída completa da skill
+
+Conferência das citações: `git show 6d1ce62:<arquivo> | sed -n '<linha>p'`, com 19 citações dos 3 relatórios (ex.: `models.py:110`, `AppManager.js:45`, `user_routes.py:210`). Todas batem com a linha citada.
 
 Boot do Projeto 1 refatorado (`PORT=5101 python app.py`):
 ```
@@ -301,7 +303,7 @@ claude -p "y" --resume "$(jq -r .session_id phase1-2.json)" --model sonnet --per
 
 ```bash
 # Projeto 1 (porta livre qualquer; o padrão continua 5000)
-cd code-smells-project && ADMIN_TOKEN=dev PORT=5101 .venv/bin/python app.py &
+cd code-smells-project && rm -f loja.db && ADMIN_TOKEN=dev PORT=5101 .venv/bin/python app.py &   # banco limpo: o smoke termina com /admin/reset-db
 TOKEN=dev bash ../validation/smoke_p1.sh http://localhost:5101
 
 # Projeto 2 (padrão 3000)
