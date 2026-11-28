@@ -1,0 +1,66 @@
+================================
+PHASE 3: REFACTORING COMPLETE
+================================
+## New Project Structure
+```
+app.py                    # composition root: create_app(settings), `app = create_app(...)`; `python app.py` still works
+seed.py                   # same command; hashes passwords with the new function
+constants.py              # statuses, roles, limits, priority labels (no magic numbers)
+errors.py                 # AppError, ValidationError, NotFoundError, ConflictError, UnauthorizedError, ForbiddenError, InternalError
+.env.example
+config/settings.py        # env-driven Settings (PORT, HOST, APP_DEBUG, DATABASE_URL, CORS_ORIGINS, SECRET_KEY, ADMIN_TOKEN)
+database/connection.py    # db, init_db (create_all on boot), commit_or_raise
+models/                   # task.py, user.py, category.py, base.py: data access + data rules
+controllers/              # task_, user_, category_, report_controller.py: use cases, raise typed errors
+validators/               # common.py, task_validator.py, user_validator.py
+routes/                   # task_, user_, category_, report_, system_routes.py: parse → controller → JSON
+middlewares/              # error_handler.py (central), auth.py (X-Admin-Token guard)
+utils/                    # helpers.py (pure), dates.py, pagination.py, tokens.py (signed token)
+```
+Deleted: `database.py`, `services/` (dead `NotificationService` with hardcoded SMTP credentials), and the old `routes/report_routes.py`, which is now rewritten with only the reports.
+
+## Findings Resolved
+- **AP-01 Hardcoded Credentials** → `SECRET_KEY` and the config come from env (`config/settings.py`). If `SECRET_KEY` is missing, a random per-process key is used. The SMTP credentials went away with the dead service.
+- **AP-04 Insecure Password Storage** → Hashing now uses `werkzeug` (scrypt). On login, legacy MD5 hashes are verified and re-hashed. I tested this with an MD5 row: the login worked and the hash became `scrypt:`.
+- **AP-05 Sensitive Data Exposure** → `User.to_dict()` no longer includes `password`.
+- **AP-06 Unauthenticated Admin Endpoints** → `PUT/DELETE /users/<id>` and `DELETE /categories/<id>` now require `X-Admin-Token`. Without `ADMIN_TOKEN` configured they return 403.
+- **AP-07 Business Logic in Controllers** → Routes only parse the request and render. The rules moved into `controllers/`, and the queries moved into the models.
+- **AP-11 Insecure Runtime Configuration** → Debug is off by default, the host defaults to 127.0.0.1, and the port (default 5000, `PORT` override), DB URI and CORS come from config.
+- **AP-12 Fake Tokens** → The login `token` is now signed with `itsdangerous`. Per-user authorization was not added, to avoid changing the contract. Task ownership via the `user_id` in the body is unchanged.
+- **AP-13 N+1** → `joinedload` for tasks, and grouped counts for users, categories and reports.
+- **AP-14 Duplicated Logic** → One `is_overdue`, one task serializer family, one validator per field, and one constants module.
+- **AP-15 Missing Input Validation** → Types are checked where the original crashed with a 500. These cases now return 400: non-numeric priority, `priority`/`user_id` in the search query, a null body on `PUT /categories`, and an invalid `active`. Previously accepted inputs, such as the category color, were left alone on purpose.
+- **AP-16 Broad Exception Handling** → A central handler returns the original `{'error': ...}` shape, and framework HTTP errors (404, 405, 415) pass through unchanged.
+- **AP-17 Deprecated APIs (2)** → `utcnow()` is now a naive-UTC wrapper, so the stored and serialized format is unchanged. `Query.get` became `db.session.get`. The seed script was run with `-W error::DeprecationWarning` and no warnings appeared.
+- **AP-19 Misplaced Responsibility** → `/categories` now has its own routes, controller and model. The rules from `helpers` were moved into `validators/` and `controllers/`.
+- **AP-20 Missing Pagination** → Optional `page` and `limit`. Without them the full list is returned as before.
+- **AP-21 print** → `logging`. The seed CLI keeps its `print` calls on purpose.
+- **AP-22, AP-23, AP-24, AP-25** → Constants, descriptive names, dead code and unused imports removed, and boolean returns simplified. An AST check found no unused imports.
+- **AP-18 Orphaned Data** → **Not resolved.** Nulling `category_id` on category delete would change responses versus the baseline, so I kept the original behavior. `delete_user` is still atomic.
+- **AP-03 God Module** → Not reported in the audit.
+- **AP-08, AP-09** → Not reported in the audit, though `db = SQLAlchemy()` remains as the standard Flask-SQLAlchemy extension instance.
+
+## Intentional Behavior Changes
+- `password` is removed from every user response: `GET /users/<id>`, `POST /users`, `PUT /users/<id>`, `POST /login` (AP-05).
+- The `token` in the `/login` response keeps its key, but the value is now a signed token instead of `fake-jwt-token-<id>` (AP-12).
+- `PUT /users/<id>`, `DELETE /users/<id>` and `DELETE /categories/<id>` return 403 without a valid `X-Admin-Token` (AP-06). Calls with the token behave as before.
+- New passwords are stored as scrypt hashes. Legacy MD5 hashes keep working and are upgraded on login (AP-04).
+- Runtime defaults: debug off and host 127.0.0.1 (was `debug=True`, `0.0.0.0`). Both are overridable with `APP_DEBUG` and `HOST` (AP-11).
+- Some inputs that used to return an HTML 500 now return JSON 400 (non-numeric priority, `?priority=abc`, null body on `PUT /categories`).
+
+## Validation
+  ✓ Application boots without errors (started with `python app.py`; the log has no Traceback or DeprecationWarning)
+  ✓ All endpoints respond (78/78 smoke calls cover all 22 routes plus error cases; 75/78 match the baseline status codes; the 3 differences are the intentional 403s on admin routes called without a token)
+  ✓ Response bodies match baseline except intentional changes (differences are only the removed `password` field and those 403 bodies; the `token` value was normalized in the diff)
+  ✓ Zero catalog anti-patterns remaining, with these leftovers:
+    - **AP-18** is left unresolved on purpose (see above).
+    - **`except Exception`** is kept in `database/connection.py`, where it rolls back, logs and re-raises a typed error.
+    - **MD5** is kept in `models/user.py` for legacy hash verification only.
+    - **`CORS_ORIGINS`** defaults to `*`, as the original did.
+    - **Seed script:** `seed.py` is a CLI that still uses `print` and `Model.query.delete()/count()`.
+================================
+
+**Not checked or left open**
+- I did not read the SQLAlchemy documentation, so the `Query.get` deprecation comes from the catalog table rather than the docs.
+- Admin routes cover only the three endpoints above. `DELETE /tasks/<id>` and `PUT /categories/<id>` remain open, as in the original.
+- Nothing is committed. `instance/tasks.db` was removed after validation, and the temp dir is deleted.

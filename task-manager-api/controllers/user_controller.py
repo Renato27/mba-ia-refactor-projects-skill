@@ -1,0 +1,115 @@
+import logging
+
+from constants import DEFAULT_ROLE
+from errors import ConflictError, ForbiddenError, NotFoundError, UnauthorizedError, ValidationError
+from utils.pagination import parse_pagination
+from validators.common import require_payload
+from validators.user_validator import (validate_active, validate_password, validate_role,
+                                       validate_user_email)
+
+log = logging.getLogger(__name__)
+
+
+class UserController:
+    def __init__(self, users, tasks, token_signer):
+        self.users = users
+        self.tasks = tasks
+        self.token_signer = token_signer
+
+    def list(self, args):
+        limit, offset = parse_pagination(args)
+        task_counts = self.tasks.count_by(self.tasks.user_id)
+        return [{**user.to_dict(), 'task_count': task_counts.get(user.id, 0)}
+                for user in self.users.list_all(limit, offset)]
+
+    def get(self, user_id):
+        user = self._find(user_id)
+        return {**user.to_dict(), 'tasks': [task.to_dict() for task in self.tasks.for_user(user_id)]}
+
+    def create(self, data):
+        require_payload(data)
+        name = data.get('name')
+        email = data.get('email')
+        password = data.get('password')
+        role = data.get('role', DEFAULT_ROLE)
+
+        if not name:
+            raise ValidationError('Nome é obrigatório')
+        if not email:
+            raise ValidationError('Email é obrigatório')
+        if not password:
+            raise ValidationError('Senha é obrigatória')
+        validate_user_email(email)
+        validate_password(password, 'Senha deve ter no mínimo 4 caracteres')
+        if self.users.find_by_email(email):
+            raise ConflictError('Email já cadastrado')
+        validate_role(role)
+
+        user = self.users(name=name, email=email, role=role)
+        user.set_password(password)
+        user.save('Erro ao criar usuário')
+        log.info('Usuário criado: %s - %s', user.id, user.name)
+        return user.to_dict()
+
+    def update(self, user_id, data):
+        user = self._find(user_id)
+        require_payload(data)
+
+        if 'name' in data:
+            user.name = data['name']
+        if 'email' in data:
+            validate_user_email(data['email'])
+            existing = self.users.find_by_email(data['email'])
+            if existing and existing.id != user_id:
+                raise ConflictError('Email já cadastrado')
+            user.email = data['email']
+        if 'password' in data:
+            validate_password(data['password'], 'Senha muito curta')
+            user.set_password(data['password'])
+        if 'role' in data:
+            user.role = validate_role(data['role'])
+        if 'active' in data:
+            user.active = validate_active(data['active'])
+
+        user.save('Erro ao atualizar')
+        return user.to_dict()
+
+    def delete(self, user_id):
+        self._find(user_id).delete_with_tasks('Erro ao deletar')
+        log.info('Usuário deletado: %s', user_id)
+        return {'message': 'Usuário deletado com sucesso'}
+
+    def list_tasks(self, user_id):
+        self._find(user_id)
+        return [task.to_user_task_dict() for task in self.tasks.for_user(user_id)]
+
+    def login(self, data):
+        require_payload(data)
+        email = data.get('email')
+        password = data.get('password')
+        if not email or not password:
+            raise ValidationError('Email e senha são obrigatórios')
+
+        user = self.users.find_by_email(email)
+        if not user or not isinstance(password, str):
+            raise UnauthorizedError('Credenciais inválidas')
+        was_legacy = user.has_legacy_password()
+        if not user.check_password(password):
+            raise UnauthorizedError('Credenciais inválidas')
+        if was_legacy:
+            user.set_password(password)
+            user.save('Erro ao atualizar')
+        if not user.active:
+            raise ForbiddenError('Usuário inativo')
+
+        return {
+            'message': 'Login realizado com sucesso',
+            'user': user.to_dict(),
+            'token': self.token_signer.issue(user.id),
+        }
+
+    def _find(self, user_id):
+        user = self.users.find(user_id)
+        if not user:
+            raise NotFoundError('Usuário não encontrado')
+        return user

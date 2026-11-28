@@ -1,0 +1,22 @@
+TASK_STATUSES = ('pending', 'in_progress', 'done', 'cancelled')
+DEFAULT_STATUS = 'pending'
+CLOSED_STATUSES = ('done', 'cancelled')
+
+USER_ROLES = ('user', 'admin', 'manager')
+DEFAULT_ROLE = 'user'
+
+PRIORITY_MIN = 1
+PRIORITY_MAX = 5
+DEFAULT_PRIORITY = 3
+HIGH_PRIORITY_MAX = 2
+PRIORITY_LABELS = {1: 'critical', 2: 'high', 3: 'medium', 4: 'low', 5: 'minimal'}
+
+TITLE_MIN_LENGTH = 3
+TITLE_MAX_LENGTH = 200
+PASSWORD_MIN_LENGTH = 4
+
+DEFAULT_CATEGORY_COLOR = '#000000'
+RECENT_ACTIVITY_DAYS = 7
+DATE_FORMAT = '%Y-%m-%d'
+EMAIL_PATTERN = r'^[a-zA-Z0-9+_.-]+@[a-zA-Z0-9.-]+$'
+STATUS_PENDING, STATUS_IN_PROGRESS, STATUS_DONE, STATUS_CANCELLED = TASK_STATUSES
