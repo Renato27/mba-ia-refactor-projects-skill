@@ -1,32 +1,33 @@
 import logging
 
-from constants import DEFAULT_ROLE
+from constants import DEFAULT_ROLE, DELETE_ERROR_MESSAGE, NAME_REQUIRED_MESSAGE, PASSWORD_MIN_LENGTH, UPDATE_ERROR_MESSAGE
 from errors import ConflictError, ForbiddenError, UnauthorizedError, ValidationError
-from validators.common import require_payload
-from validators.user_validator import (validate_active, validate_password, validate_role,
-                                       validate_user_email, validate_user_name)
+from validators.common import require_payload, validate_name
+from validators.user_validator import validate_active, validate_password, validate_role, validate_user_email
 
 log = logging.getLogger(__name__)
 
+EMAIL_TAKEN_MESSAGE = 'Email já cadastrado'
+
 
 class UserController:
-    def __init__(self, users, tasks, token_signer, paginator):
-        self.users = users
-        self.tasks = tasks
+    def __init__(self, user_model, task_model, token_signer, paginator):
+        self.user_model = user_model
+        self.task_model = task_model
         self.token_signer = token_signer
         self.paginator = paginator
 
     def list(self, args):
         limit, offset = self.paginator.parse(args)
-        task_counts = self.tasks.count_by(self.tasks.user_id)
+        task_counts = self.task_model.count_by(self.task_model.user_id)
         return [{**user.to_dict(), 'task_count': task_counts.get(user.id, 0)}
-                for user in self.users.list_all(limit, offset)]
+                for user in self.user_model.list_all(limit, offset)]
 
     def get(self, user_id, args):
-        user = self.users.find_or_raise(user_id)
+        user = self.user_model.find_or_raise(user_id)
         limit, offset = self.paginator.parse(args)
         return {**user.to_dict(),
-                'tasks': [task.to_dict() for task in self.tasks.for_user(user_id, limit, offset)]}
+                'tasks': [task.to_dict() for task in self.task_model.for_user(user_id, limit, offset)]}
 
     def create(self, data, actor):
         require_payload(data)
@@ -36,37 +37,37 @@ class UserController:
         role = data.get('role', DEFAULT_ROLE)
 
         if not name:
-            raise ValidationError('Nome é obrigatório')
+            raise ValidationError(NAME_REQUIRED_MESSAGE)
         if not email:
             raise ValidationError('Email é obrigatório')
         if not password:
             raise ValidationError('Senha é obrigatória')
-        validate_user_name(name)
+        validate_name(name)
         validate_user_email(email)
-        validate_password(password, 'Senha deve ter no mínimo 4 caracteres')
-        if self.users.find_by_email(email):
-            raise ConflictError('Email já cadastrado')
+        validate_password(password, f'Senha deve ter no mínimo {PASSWORD_MIN_LENGTH} caracteres')
+        if self.user_model.find_by_email(email):
+            raise ConflictError(EMAIL_TAKEN_MESSAGE)
         validate_role(role)
         if role != DEFAULT_ROLE and not (actor and actor.is_admin):
             raise ForbiddenError('Somente administradores podem definir um role diferente de user')
 
-        user = self.users(name=name, email=email, role=role)
+        user = self.user_model(name=name, email=email, role=role)
         user.set_password(password)
-        user.save('Erro ao criar usuário')
+        user.save('Erro ao criar usuário', EMAIL_TAKEN_MESSAGE)  # the unique index settles concurrent sign-ups
         log.info('Usuário criado: %s - %s', user.id, user.name)
         return user.to_dict()
 
     def update(self, user_id, data):
-        user = self.users.find_or_raise(user_id)
+        user = self.user_model.find_or_raise(user_id)
         require_payload(data)
 
         if 'name' in data:
-            user.name = validate_user_name(data['name'])
+            user.name = validate_name(data['name'])
         if 'email' in data:
             validate_user_email(data['email'])
-            existing = self.users.find_by_email(data['email'])
+            existing = self.user_model.find_by_email(data['email'])
             if existing and existing.id != user_id:
-                raise ConflictError('Email já cadastrado')
+                raise ConflictError(EMAIL_TAKEN_MESSAGE)
             user.email = data['email']
         if 'password' in data:
             validate_password(data['password'], 'Senha muito curta')
@@ -76,18 +77,18 @@ class UserController:
         if 'active' in data:
             user.active = validate_active(data['active'])
 
-        user.save('Erro ao atualizar')
+        user.save(UPDATE_ERROR_MESSAGE, EMAIL_TAKEN_MESSAGE)
         return user.to_dict()
 
     def delete(self, user_id):
-        self.users.find_or_raise(user_id).delete_with_tasks('Erro ao deletar')
+        self.user_model.find_or_raise(user_id).delete_with_tasks(DELETE_ERROR_MESSAGE)
         log.info('Usuário deletado: %s', user_id)
         return {'message': 'Usuário deletado com sucesso'}
 
     def list_tasks(self, user_id, args):
-        self.users.find_or_raise(user_id)
+        self.user_model.find_or_raise(user_id)
         limit, offset = self.paginator.parse(args)
-        return [task.to_user_task_dict() for task in self.tasks.for_user(user_id, limit, offset)]
+        return [task.to_user_task_dict() for task in self.task_model.for_user(user_id, limit, offset)]
 
     def login(self, data):
         require_payload(data)
@@ -95,12 +96,14 @@ class UserController:
         password = data.get('password')
         if not email or not password:
             raise ValidationError('Email e senha são obrigatórios')
+        if not isinstance(email, str):
+            raise ValidationError('Email inválido')
 
-        user = self.users.find_by_email(email)
+        user = self.user_model.find_by_email(email)
         if not user or not isinstance(password, str) or not user.check_password(password):
             raise UnauthorizedError('Credenciais inválidas')
         if user.upgrade_legacy_hash(password):
-            user.save('Erro ao atualizar')
+            user.save(UPDATE_ERROR_MESSAGE)
         if not user.active:
             raise ForbiddenError('Usuário inativo')
 

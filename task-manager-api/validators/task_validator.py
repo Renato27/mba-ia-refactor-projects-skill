@@ -1,6 +1,7 @@
+import math
 from datetime import datetime
 
-from constants import (DATE_FORMAT, PRIORITY_MAX, PRIORITY_MIN, TAGS_MAX_LENGTH, TASK_STATUSES,
+from constants import (DATE_FORMAT, MAX_INT_PARAM, PRIORITY_MAX, PRIORITY_MIN, TAGS_MAX_LENGTH, TASK_STATUSES,
                        TITLE_MAX_LENGTH, TITLE_MIN_LENGTH)
 from errors import ValidationError
 from validators.common import validate_text
@@ -24,7 +25,9 @@ def validate_status(status):
 
 def validate_priority(priority):
     is_number = isinstance(priority, (int, float)) and not isinstance(priority, bool)
-    if not is_number or priority < PRIORITY_MIN or priority > PRIORITY_MAX or priority != int(priority):
+    # The range checks run first so that math.isnan only ever sees an in-range int or float.
+    if (not is_number or priority < PRIORITY_MIN or priority > PRIORITY_MAX or math.isnan(priority)
+            or priority != int(priority)):
         raise ValidationError(f'Prioridade deve ser entre {PRIORITY_MIN} e {PRIORITY_MAX}')
     return int(priority)
 
@@ -53,6 +56,9 @@ def parse_optional_int(args, name, error_message):
     if not value:
         return None
     try:
-        return int(value)
+        number = int(value)
     except ValueError:
         raise ValidationError(error_message)
+    if abs(number) > MAX_INT_PARAM:
+        raise ValidationError(error_message)
+    return number

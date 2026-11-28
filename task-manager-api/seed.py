@@ -7,7 +7,7 @@ from sqlalchemy import delete
 from app import app, settings
 from constants import (ADMIN_ROLE, DEFAULT_ROLE, MANAGER_ROLE, STATUS_CANCELLED, STATUS_DONE, STATUS_IN_PROGRESS,
                        STATUS_PENDING)
-from database import db
+from database import commit_or_raise, db
 from models.category import Category
 from models.task import Task
 from models.user import User
@@ -76,20 +76,15 @@ def _create_user(name, email, password_variable, role):
 def seed_data():
     with app.app_context():
         users = [_create_user(*row) for row in USERS]  # fails before touching data when production lacks passwords
+        # One transaction: a failure anywhere rolls back, leaving the previous data untouched.
         for model in (Task, User, Category):
             db.session.execute(delete(model))
-        db.session.commit()
-
-        db.session.add_all(users)
-        db.session.commit()
-
         categories = [Category(name=name, description=description, color=color)
                       for name, description, color in CATEGORIES]
-        db.session.add_all(categories)
-        db.session.commit()
-
+        db.session.add_all(users + categories)
+        db.session.flush()  # assigns the ids the tasks reference
         db.session.add_all(_tasks_data(users, categories))
-        db.session.commit()
+        commit_or_raise('Erro ao popular o banco')
         print("Seed concluído com sucesso!")
         print(f"  {User.count()} usuários")
         print(f"  {Category.count()} categorias")

@@ -1,19 +1,33 @@
+from constants import INVALID_DATA_MESSAGE, NAME_MAX_LENGTH
 from errors import NotFoundError, ValidationError
 
 
-def require_payload(data):
-    if not data or not isinstance(data, dict):
-        raise ValidationError('Dados inválidos')
+def require_object(data):
+    """A JSON object (possibly empty)."""
+    if not isinstance(data, dict):
+        raise ValidationError(INVALID_DATA_MESSAGE)
     return data
 
 
-def validate_text(value, label, max_length, nullable=False):
-    """A string up to `max_length` characters (None only when `nullable`)."""
+def require_payload(data):
+    """A non-empty JSON object."""
+    if not data:
+        raise ValidationError(INVALID_DATA_MESSAGE)
+    return require_object(data)
+
+
+def validate_text(value, label, max_length, nullable=False, allow_empty=True):
+    """A string up to `max_length` characters (None only when `nullable`, '' only when `allow_empty`)."""
     if value is None and nullable:
         return value
-    if not isinstance(value, str) or len(value) > max_length:
+    if not isinstance(value, str) or len(value) > max_length or (not value and not allow_empty):
         raise ValidationError(f'{label} inválido')
     return value
+
+
+def validate_name(name):
+    """Display name shared by users and categories."""
+    return validate_text(name, 'Nome', NAME_MAX_LENGTH, allow_empty=False)
 
 
 def coerce_id(value, not_found_message):

@@ -1,0 +1,72 @@
+```
+================================
+PHASE 1: PROJECT ANALYSIS
+================================
+Language:      Python (versão não declarada)
+Framework:     Flask 3.0.0 (flask==3.0.0)
+Dependencies:  flask-sqlalchemy 3.1.1, flask-cors 4.0.0 (werkzeug e itsdangerous vêm com o Flask)
+Domain:        Gerenciamento de tarefas (Task, User, Category)
+Architecture:  Layered MVC (models, controllers, routes como views, validators, middlewares, config, injeção de dependência em app.py)
+Source files:  39 files analyzed (~1421 lines)
+DB tables:     tasks, users, categories (SQLite via SQLAlchemy, DATABASE_URL padrão sqlite:///tasks.db)
+Entry point:   app.py (`python app.py`; seed separado: `python seed.py`)
+Endpoints:     22 routes
+  GET /, GET /health
+  POST /login
+  GET /users, POST /users, GET /users/<id>, PUT /users/<id>, DELETE /users/<id>, GET /users/<id>/tasks
+  GET /tasks, POST /tasks, GET /tasks/<id>, PUT /tasks/<id>, DELETE /tasks/<id>, GET /tasks/search, GET /tasks/stats
+  GET /categories, POST /categories, PUT /categories/<id>, DELETE /categories/<id>
+  GET /reports/summary, GET /reports/user/<id>
+================================
+```
+
+```
+================================
+ARCHITECTURE AUDIT REPORT
+================================
+Project: task-manager-api
+Stack:   Python + Flask 3.0.0
+Files:   39 analyzed | ~1421 lines of code
+
+## Summary
+CRITICAL: 0 | HIGH: 1 | MEDIUM: 3 | LOW: 1
+Deprecated APIs: none found
+
+## Findings
+
+### [HIGH] Non-atomic multi-step writes (AP-10)
+File: seed.py:79-92
+Description: seed_data apaga Task, User e Category e faz commit (linhas 79-81). Depois faz um commit separado para users (83-84), categories (86-89) e tasks (91-92).
+Impact: Se uma etapa falhar depois do primeiro commit, o banco fica sem dados ou só com parte deles, e a limpeza anterior não é desfeita.
+Recommendation: Fazer a limpeza e as inserções em uma única transação, usando flush para obter os ids e um único commit_or_raise no final, com rollback em caso de erro (T-09).
+
+### [MEDIUM] Missing input validation (AP-15)
+File: controllers/category_controller.py:38-42, controllers/user_controller.py:65-66, validators/category_validator.py:13-14
+Description: Em CategoryController.update o campo `name` passa por validate_category_name, que só checa tipo e tamanho, então `""` é aceito. O create rejeita nome vazio (linha 23). UserController.update tem a mesma falha com validate_user_name (user_controller.py:65-66). validate_category_color só limita o tamanho (7 caracteres), então valores como `"red"` ou `"zz"` passam, embora o padrão seja um hex (`DEFAULT_CATEGORY_COLOR = '#000000'`).
+Impact: É possível gravar nome vazio por PUT, e as regras de create e update divergem. Cores inválidas ficam persistidas.
+Recommendation: Rejeitar nome vazio no próprio validator, usado por create e update, e validar a cor contra um padrão hex `#RRGGBB` (T-11). Listar como mudança intencional, por ser correção de validação.
+
+### [MEDIUM] Centralized error handler leaves inconsistent error shapes (AP-16)
+File: middlewares/error_handler.py:15-16, controllers/category_controller.py:35-36
+Description: O handler global devolve `{'error': ...}` para AppError e para exceções inesperadas. Para HTTPException (404 de rota inexistente, 405, 415, JSON malformado em request.get_json) devolve o objeto Werkzeug, ou seja uma página HTML. Além disso, CategoryController.update valida o payload por conta própria (`isinstance(data, dict)`) em vez de usar require_payload.
+Impact: Clientes recebem dois formatos de erro (JSON e HTML) e precisam tratar os dois.
+Recommendation: No handler de HTTPException, devolver `jsonify({'error': error.description})` mantendo o status code e os headers, como mudança intencional. Padronizar a validação do payload com require_payload (T-07).
+
+### [MEDIUM] Duplicated logic (AP-14)
+File: models/task.py:121-136, models/task.py:144-154, validators/user_validator.py:14-15, validators/category_validator.py:5-6, models/task.py:37-38, models/task.py:51, models/task.py:55, models/task.py:89, models/base.py:28
+Description: to_dict e to_user_task_dict montam à mão o mesmo dict com 7 chaves em comum (id, title, description, status, priority, created_at, due_date). validate_user_name e validate_category_name são idênticas (`validate_text(name, 'Nome', NAME_MAX_LENGTH)`). O fragmento `.order_by(cls.id).limit(limit).offset(offset)` é repetido em 5 consultas.
+Impact: Uma mudança de formato ou regra precisa ser repetida em cada cópia, e elas podem divergir.
+Recommendation: Montar to_user_task_dict a partir de um subconjunto das chaves de to_dict. Reutilizar um único validator de nome. Extrair um helper de paginação de consulta em Persistable (T-11).
+
+### [LOW] Magic numbers and strings (AP-22)
+File: controllers/category_controller.py:36, controllers/category_controller.py:44, controllers/task_controller.py:80, controllers/user_controller.py:81, controllers/user_controller.py:107, validators/common.py:6, controllers/category_controller.py:24, controllers/user_controller.py:41
+Description: O literal 'Erro ao atualizar' aparece 4 vezes e 'Erro ao deletar' 3 vezes. 'Dados inválidos' aparece 2 vezes e 'Nome é obrigatório' 2 vezes, todos como strings soltas. Os padrões de config 'development', '127.0.0.1' e 'sqlite:///tasks.db' também são literais em config/settings.py:14,16,19.
+Impact: Trocar uma mensagem ou um padrão exige procurar cada cópia, e as mensagens podem divergir.
+Recommendation: Extrair constantes nomeadas em constants.py e usá-las em todos os pontos (T-14).
+
+================================
+Total: 5 findings
+================================
+```
+
+Phase 2 complete. Proceed with refactoring (Phase 3)? [y/n]

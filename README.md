@@ -149,7 +149,20 @@ Execução sobre o código original:
 
 A skill encontrou todos os itens da minha análise manual: 14 de 14 no P1, 13 de 13 no P2 e 14 de 14 no P3. Às vezes com outro agrupamento; por exemplo, o meu "sem separação de camadas" do P1 virou AP-07 e AP-19 no relatório dela.
 
-Segunda execução, sobre o código já refatorado (logs em `reports/logs/iteration-2/`): 14 findings no P1, 8 no P2 e 14 no P3. Foram as pendências da primeira rodada, e todas foram corrigidas na Fase 3 dessa execução.
+Depois rodei a skill de novo sobre o código já refatorado, para ver o que tinha sobrado. Cada rodada foi uma Fase 2 somente leitura seguida da Fase 3 de correção:
+
+| Rodada | P1 | P2 | P3 | O que apareceu |
+|---|---|---|---|---|
+| 2ª (`reports/logs/iteration-2/`) | 14 | 8 | 14 | pendências da 1ª: autorização, integridade, paginação, CORS, lock de transação, senhas de seed |
+| 3ª (`reports/logs/final-audit/run-project-N-*`) | 4 | 4 | 5 | só MEDIUM e LOW: validação, duplicação, números mágicos |
+| 4ª (`reports/logs/final-audit/closing-*`) | 5 | 2 | 5 | detalhes: seed sem transação, e-mail sem `UNIQUE`, limites de inteiro |
+
+A partir da 3ª rodada não houve mais CRITICAL, e todos os findings de todas as rodadas foram corrigidos. Parei na 4ª porque cada nova auditoria passou a apontar detalhes cada vez menores, e não problemas que tinham ficado para trás.
+
+Meu re-scan final (`validation/catalog_scan.sh`, saída em `reports/logs/final-audit/catalog-scan.txt`) procura os sinais principais do catálogo. Ele não acha nada no P1. No P2 aparecem os 3 `console.*` de dentro de `src/utils/logger.js`, que é o próprio logger. No P3 aparecem:
+- o `hashlib.md5` que só verifica hash legado antes de migrar;
+- um comentário que cita `datetime.utcnow()`;
+- os `print` do `seed.py`, que é script de linha de comando.
 
 ### Estrutura antes e depois
 
@@ -224,7 +237,8 @@ O `NotificationService` do P3 foi removido: ninguém o usava e ele guardava a se
 Usei os mesmos scripts de smoke (`validation/smoke_pN.sh`) no código original e no refatorado, subindo cada app pelo comando documentado. Ficam em `reports/logs/`:
 
 - `baseline-project-N.txt`: app original;
-- `after-project-N*.txt` e `iteration-2/after-project-N-with-admin-token.txt`: app refatorada;
+- `after-project-N*.txt`, `iteration-2/` e `final-audit/after-project-N-admin.txt` / `-anon.txt`: app refatorada, com token admin e sem credencial (o estado final está em `final-audit/`);
+- `final-audit/concurrency-project-2.txt`: relatório depois de 20 checkouts simultâneos no P2;
 - `run-project-N-phase1-2.txt`, `run-project-N-phase3.txt` e `iteration-2/`: saída completa da skill.
 
 Boot do P1 refatorado (`PORT=5101 python app.py`):

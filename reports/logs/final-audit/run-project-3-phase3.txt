@@ -1,0 +1,52 @@
+Sobrou um processo Python escutando na porta 49795 (PID 1728965). Ele não é de nenhuma das minhas execuções: cada porta que usei foi conferida com 0 ouvintes depois do `kill`. Deixei como está.
+
+```
+================================
+PHASE 3: REFACTORING COMPLETE
+================================
+## New Project Structure
+O projeto já estava em MVC; a estrutura não mudou. Só os arquivos abaixo foram alterados:
+task-manager-api/
+├── app.py, seed.py, errors.py     (sem mudança)
+├── constants.py                   + MAX_INT_PARAM, CONFLICT_MESSAGE, tamanhos de coluna (hash/role/status)
+├── config/                        (sem mudança)
+├── database/connection.py         commit_or_raise: IntegrityError → ConflictError 409
+├── models/
+│   ├── base.py                    find() rejeita ids fora da faixa; save() repassa conflict_message
+│   ├── task.py                    + status_counts(); colunas usam constantes; sem onupdate duplicado
+│   ├── user.py, category.py       colunas usam constantes
+├── controllers/                   atributos renomeados para *_model; _existing_id único; status_counts
+│   ├── task_controller.py, user_controller.py, category_controller.py, report_controller.py
+├── middlewares/auth.py            _guard único (checagem de anônimo em um só lugar); user_model
+├── validators/task_validator.py   NaN e faixa de inteiros de query
+└── utils/pagination.py            page limitado a MAX_INT_PARAM
+
+## Findings Resolved
+- Missing Input Validation (AP-15) → login rejeita email que não é string (400); validate_priority rejeita NaN (400); page/priority/user_id acima de MAX_INT_PARAM dão 400; ids acima da faixa dão 404 em Persistable.find.
+- Duplicated Logic (AP-14) → Task.status_counts() substitui os três montadores de status; _existing_id() substitui as duas cópias; Auth._guard concentra o 401; updated_at passa a ter uma fonte só (o controller; onupdate removido).
+- Broad Exception Handling (AP-16) → commit_or_raise trata IntegrityError separado (409, com rollback e log); cadastro e update de usuário passam "Email já cadastrado".
+- Magic Numbers (AP-22) → colunas usam NAME/EMAIL/TITLE/TAGS/CATEGORY_*_MAX_LENGTH e novas constantes; mensagem de senha usa PASSWORD_MIN_LENGTH.
+- Poor Naming (AP-23) → self.tasks/users/categories viraram task_model/user_model/category_model (controllers e Auth).
+- Código de remediação mantido, marcado ✓: o MD5 em models/user.py só verifica e migra hash legado; DEV_PASSWORD_FALLBACKS do seed só valem fora de produção; os print do seed.py são saída de CLI.
+
+## Intentional Behavior Changes
+Só mudam entradas que o HEAD tratava com 500 (correção de validação, AP-15). Para chamadas válidas, o corpo e o status são idênticos ao baseline nos modos admin-token, anônimo e Bearer.
+- POST /login com email que não é string: 500 → 400 {"error":"Email inválido"}.
+- POST /tasks com priority NaN: 500 → 400 "Prioridade deve ser entre 1 e 5".
+- GET /tasks?page=<enorme>: 500 → 400 "Parâmetros de paginação inválidos".
+- GET /tasks/search?priority=<enorme>: 500 → 400 "Prioridade inválida".
+- GET /tasks/<id enorme> e GET /users/<id enorme>: 500 → 404 (não existe).
+- POST /tasks com user_id enorme: 500 → 404 "Usuário não encontrado".
+- Cadastro concorrente com o mesmo email: o perdedor da corrida passa de 500 a 409 "Email já cadastrado".
+- Efeito colateral não verificável pelo contrato: as colunas usam as mesmas constantes de antes; o schema não muda.
+
+## Validation
+  ✓ Application boots without errors (python app.py nos 3 modos; 0 Traceback/DeprecationWarning nos logs; porta liberada após kill)
+  ✓ All endpoints respond (63/63 admin-token, 63/63 anônimo, 64/64 Bearer; os 7, 1 e 6 desvios de status respectivamente são só os 500→4xx acima)
+  ✓ Response bodies match baseline except intentional changes (diff normalizado: 7/1/6 linhas, todas "Erro interno" → mensagem de validação; anônimo segue 401/403 nas rotas protegidas e rotas públicas idênticas)
+  ✓ Zero catalog anti-patterns remaining (re-scan de AP-01 a AP-25: sem leftovers; só o código de remediação listado acima)
+================================
+```
+
+- **Não verificado:** a concorrência foi testada só com SQLite e servidor de desenvolvimento do Flask (20 POSTs simultâneos, 3 rodadas: 1×201, 19×409, 1 linha no banco). O `log.exception` do caminho 409 grava traceback em nível ERROR para um conflito esperado; não mexi nisso.
+- **Commit:** não fiz commit. O diff está em 13 arquivos do `task-manager-api`; `code-smells-project/models/system_model.py` e outros itens sem rastreio fora desta pasta já estavam sujos antes e não são meus.

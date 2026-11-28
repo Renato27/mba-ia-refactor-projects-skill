@@ -34,10 +34,10 @@ AP-17 datetime.utcnow / Query.get                    1
     ./utils/dates.py:5:    # Naive UTC: keeps the stored and serialized format identical to the former datetime.utcnow().
 AP-21 print/console.log                              5
     ./seed.py:70:        print(f'  {password_variable} não definida: usando a senha de desenvolvimento para {email}')
-    ./seed.py:93:        print("Seed concluído com sucesso!")
-    ./seed.py:94:        print(f"  {User.count()} usuários")
-    ./seed.py:95:        print(f"  {Category.count()} categorias")
-    ./seed.py:96:        print(f"  {Task.count()} tasks")
+    ./seed.py:88:        print("Seed concluído com sucesso!")
+    ./seed.py:89:        print(f"  {User.count()} usuários")
+    ./seed.py:90:        print(f"  {Category.count()} categorias")
+    ./seed.py:91:        print(f"  {Task.count()} tasks")
 AP-05 senha em to_dict/resposta                      0
 AP-08 conexão global/global                         0
 AP-12 token fake                                     0

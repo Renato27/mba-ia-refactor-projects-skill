@@ -1,7 +1,6 @@
 import logging
 
-from constants import (DEFAULT_PRIORITY, DEFAULT_STATUS, STATUS_CANCELLED, STATUS_DONE,
-                       STATUS_IN_PROGRESS, STATUS_PENDING)
+from constants import DEFAULT_PRIORITY, DEFAULT_STATUS, DELETE_ERROR_MESSAGE, STATUS_DONE, UPDATE_ERROR_MESSAGE
 from errors import ForbiddenError, ValidationError
 from utils.dates import utcnow
 from utils.helpers import calculate_percentage
@@ -14,18 +13,18 @@ log = logging.getLogger(__name__)
 
 
 class TaskController:
-    def __init__(self, tasks, users, categories, paginator):
-        self.tasks = tasks
-        self.users = users
-        self.categories = categories
+    def __init__(self, task_model, user_model, category_model, paginator):
+        self.task_model = task_model
+        self.user_model = user_model
+        self.category_model = category_model
         self.paginator = paginator
 
     def list(self, args):
         limit, offset = self.paginator.parse(args)
-        return [task.to_list_dict() for task in self.tasks.list_with_relations(limit, offset)]
+        return [task.to_list_dict() for task in self.task_model.list_with_relations(limit, offset)]
 
     def get(self, task_id):
-        return self.tasks.find_or_raise(task_id).to_dict(with_overdue=True)
+        return self.task_model.find_or_raise(task_id).to_dict(with_overdue=True)
 
     def create(self, data, actor):
         require_payload(data)
@@ -36,12 +35,12 @@ class TaskController:
 
         status = validate_status(data.get('status', DEFAULT_STATUS))
         priority = validate_priority(data.get('priority', DEFAULT_PRIORITY))
-        user_id = self._existing_user_id(data.get('user_id'))
-        category_id = self._existing_category_id(data.get('category_id'))
+        user_id = self._existing_id(self.user_model, data.get('user_id'))
+        category_id = self._existing_id(self.category_model, data.get('category_id'))
         self._authorize_assignee(user_id, actor)
 
-        task = self.tasks(title=title, description=validate_description(data.get('description', '')),
-                          status=status, priority=priority, user_id=user_id, category_id=category_id)
+        task = self.task_model(title=title, description=validate_description(data.get('description', '')),
+                               status=status, priority=priority, user_id=user_id, category_id=category_id)
         due_date = data.get('due_date')
         if due_date:
             task.due_date = parse_due_date(due_date, 'Formato de data inválido. Use YYYY-MM-DD')
@@ -53,7 +52,7 @@ class TaskController:
         return task.to_dict()
 
     def update(self, task_id, data, actor):
-        task = self.tasks.find_or_raise(task_id)
+        task = self.task_model.find_or_raise(task_id)
         self._authorize_owner(task, actor)
         require_payload(data)
 
@@ -66,26 +65,26 @@ class TaskController:
         if 'priority' in data:
             task.priority = validate_priority(data['priority'])
         if 'user_id' in data:
-            user_id = self._existing_user_id(data['user_id'])
+            user_id = self._existing_id(self.user_model, data['user_id'])
             self._authorize_assignee(user_id, actor)
             task.user_id = user_id
         if 'category_id' in data:
-            task.category_id = self._existing_category_id(data['category_id'])
+            task.category_id = self._existing_id(self.category_model, data['category_id'])
         if 'due_date' in data:
             task.due_date = (parse_due_date(data['due_date'], 'Formato de data inválido')
                              if data['due_date'] else None)
         if 'tags' in data:
             task.tags = normalize_tags(data['tags'])
-        task.updated_at = utcnow()
+        task.updated_at = utcnow()  # the only place that bumps it: every task update goes through here
 
-        task.save('Erro ao atualizar')
+        task.save(UPDATE_ERROR_MESSAGE)
         log.info('Task atualizada: %s', task.id)
         return task.to_dict()
 
     def delete(self, task_id, actor):
-        task = self.tasks.find_or_raise(task_id)
+        task = self.task_model.find_or_raise(task_id)
         self._authorize_owner(task, actor)
-        task.delete('Erro ao deletar')
+        task.delete(DELETE_ERROR_MESSAGE)
         log.info('Task deletada: %s', task_id)
         return {'message': 'Task deletada com sucesso'}
 
@@ -93,37 +92,27 @@ class TaskController:
         priority = parse_optional_int(args, 'priority', 'Prioridade inválida')
         user_id = parse_optional_int(args, 'user_id', 'Usuário inválido')
         limit, offset = self.paginator.parse(args)
-        found = self.tasks.search(args.get('q', ''), args.get('status', ''), priority, user_id, limit, offset)
+        found = self.task_model.search(args.get('q', ''), args.get('status', ''), priority, user_id, limit, offset)
         return [task.to_dict() for task in found]
 
     def stats(self):
-        total = self.tasks.count()
-        by_status = self.tasks.count_by(self.tasks.status)
-        done = by_status.get(STATUS_DONE, 0)
+        total = self.task_model.count()
+        by_status = self.task_model.status_counts()
         return {
             'total': total,
-            'pending': by_status.get(STATUS_PENDING, 0),
-            'in_progress': by_status.get(STATUS_IN_PROGRESS, 0),
-            'done': done,
-            'cancelled': by_status.get(STATUS_CANCELLED, 0),
-            'overdue': self.tasks.count_overdue(),
-            'completion_rate': calculate_percentage(done, total),
+            **by_status,
+            'overdue': self.task_model.count_overdue(),
+            'completion_rate': calculate_percentage(by_status[STATUS_DONE], total),
         }
 
-    def _existing_user_id(self, user_id):
-        """None means unassigned; anything else must be the id of an existing user."""
-        if user_id is None:
+    @staticmethod
+    def _existing_id(model, value):
+        """None means "not set"; anything else must be the id of an existing `model` row."""
+        if value is None:
             return None
-        user_id = coerce_id(user_id, self.users.not_found_message)
-        self.users.find_or_raise(user_id)
-        return user_id
-
-    def _existing_category_id(self, category_id):
-        if category_id is None:
-            return None
-        category_id = coerce_id(category_id, self.categories.not_found_message)
-        self.categories.find_or_raise(category_id)
-        return category_id
+        entity_id = coerce_id(value, model.not_found_message)
+        model.find_or_raise(entity_id)
+        return entity_id
 
     @staticmethod
     def _authorize_owner(task, actor):

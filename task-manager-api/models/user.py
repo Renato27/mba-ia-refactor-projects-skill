@@ -2,7 +2,8 @@ import hashlib
 
 from werkzeug.security import check_password_hash, generate_password_hash
 
-from constants import ADMIN_ROLE, DEFAULT_ROLE
+from constants import (ADMIN_ROLE, DEFAULT_ROLE, EMAIL_MAX_LENGTH, NAME_MAX_LENGTH, PASSWORD_HASH_MAX_LENGTH,
+                       ROLE_MAX_LENGTH)
 from database import commit_or_raise, db
 from models.base import Persistable
 from models.task import Task
@@ -24,10 +25,10 @@ class User(Persistable, db.Model):
     not_found_message = 'Usuário não encontrado'
 
     id = db.Column(db.Integer, primary_key=True)
-    name = db.Column(db.String(100), nullable=False)
-    email = db.Column(db.String(150), unique=True, nullable=False)
-    password = db.Column(db.String(255), nullable=False)
-    role = db.Column(db.String(50), default=DEFAULT_ROLE)
+    name = db.Column(db.String(NAME_MAX_LENGTH), nullable=False)
+    email = db.Column(db.String(EMAIL_MAX_LENGTH), unique=True, nullable=False)
+    password = db.Column(db.String(PASSWORD_HASH_MAX_LENGTH), nullable=False)
+    role = db.Column(db.String(ROLE_MAX_LENGTH), default=DEFAULT_ROLE)
     active = db.Column(db.Boolean, default=True)
     created_at = db.Column(db.DateTime, default=utcnow)
 

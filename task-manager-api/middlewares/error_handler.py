@@ -11,8 +11,12 @@ def register_error_handlers(app):
 
     @app.errorhandler(Exception)
     def handle_unexpected_error(error):
-        # Framework errors (404, 405, 415...) keep their own response.
         if isinstance(error, HTTPException):
-            return error
+            # Framework errors (404, 405, 415...) keep their status and headers (e.g. Allow) with the JSON error shape.
+            response = jsonify({'error': error.description})
+            response.status_code = error.code
+            response.headers.extend((name, value) for name, value in error.get_headers()
+                                    if name.lower() != 'content-type')
+            return response
         app.logger.exception('Unhandled error')
         return jsonify({'error': 'Erro interno'}), 500

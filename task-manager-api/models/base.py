@@ -1,5 +1,6 @@
 from sqlalchemy import func, select
 
+from constants import CONFLICT_MESSAGE, MAX_INT_PARAM
 from database import commit_or_raise, db
 from errors import NotFoundError
 
@@ -11,6 +12,8 @@ class Persistable:
 
     @classmethod
     def find(cls, entity_id):
+        if abs(entity_id) > MAX_INT_PARAM:  # no row can have such an id, and the driver rejects it
+            return None
         return db.session.get(cls, entity_id)
 
     @classmethod
@@ -21,16 +24,21 @@ class Persistable:
         return entity
 
     @classmethod
+    def ordered_page(cls, stmt, limit=None, offset=None):
+        """`stmt` ordered by id and cut to one page: the single place that defines list ordering."""
+        return stmt.order_by(cls.id).limit(limit).offset(offset)
+
+    @classmethod
     def list_all(cls, limit=None, offset=None):
-        return db.session.scalars(select(cls).order_by(cls.id).limit(limit).offset(offset)).all()
+        return db.session.scalars(cls.ordered_page(select(cls), limit, offset)).all()
 
     @classmethod
     def count(cls):
         return db.session.scalar(select(func.count()).select_from(cls))
 
-    def save(self, error_message):
+    def save(self, error_message, conflict_message=CONFLICT_MESSAGE):
         db.session.add(self)
-        commit_or_raise(error_message)
+        commit_or_raise(error_message, conflict_message)
 
     def delete(self, error_message):
         db.session.delete(self)

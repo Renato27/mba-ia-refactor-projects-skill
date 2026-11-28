@@ -28,6 +28,18 @@ DATE_FORMAT = '%Y-%m-%d'
 EMAIL_PATTERN = r'^[a-zA-Z0-9+_.-]+@[a-zA-Z0-9.-]+$'
 STATUS_PENDING, STATUS_IN_PROGRESS, STATUS_DONE, STATUS_CANCELLED = TASK_STATUSES
 
+PASSWORD_HASH_MAX_LENGTH = 255
+ROLE_MAX_LENGTH = 50
+STATUS_MAX_LENGTH = 50
+# Largest integer accepted from clients (ids, page, numeric filters); anything bigger cannot match a row.
+MAX_INT_PARAM = 2 ** 31 - 1
+CONFLICT_MESSAGE = 'Conflito com dados existentes'
+INVALID_DATA_MESSAGE = 'Dados inválidos'
+NAME_REQUIRED_MESSAGE = 'Nome é obrigatório'
+UPDATE_ERROR_MESSAGE = 'Erro ao atualizar'
+DELETE_ERROR_MESSAGE = 'Erro ao deletar'
+CATEGORY_COLOR_PATTERN = r'^#[0-9a-fA-F]{6}$'
+
 DEFAULT_PAGE_SIZE = 100
 MAX_PAGE_SIZE = 500
 
@@ -40,3 +52,6 @@ DEFAULT_TOKEN_TTL_SECONDS = 86400
 ADMIN_TOKEN_HEADER = 'X-Admin-Token'
 PRODUCTION_ENV = 'production'
 DEFAULT_PORT = 5000
+DEFAULT_APP_ENV = 'development'
+DEFAULT_HOST = '127.0.0.1'
+DEFAULT_DATABASE_URL = 'sqlite:///tasks.db'

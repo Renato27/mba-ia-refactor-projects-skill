@@ -2,8 +2,10 @@ import logging
 
 from flask_sqlalchemy import SQLAlchemy
 from sqlalchemy import event
+from sqlalchemy.exc import IntegrityError
 
-from errors import InternalError
+from constants import CONFLICT_MESSAGE
+from errors import ConflictError, InternalError
 
 log = logging.getLogger(__name__)
 
@@ -26,9 +28,13 @@ def init_db(app):
         db.create_all()
 
 
-def commit_or_raise(error_message):
+def commit_or_raise(error_message, conflict_message=CONFLICT_MESSAGE):
     try:
         db.session.commit()
+    except IntegrityError:
+        db.session.rollback()
+        log.exception(error_message)
+        raise ConflictError(conflict_message)
     except Exception:
         db.session.rollback()
         log.exception(error_message)

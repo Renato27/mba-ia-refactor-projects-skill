@@ -1,0 +1,49 @@
+```
+================================
+PHASE 3: REFACTORING COMPLETE
+================================
+## New Project Structure
+A estrutura MVC já existia e foi mantida. Nenhum arquivo foi criado ou removido.
+task-manager-api/
+├── app.py                      composição (create_app) e entry point
+├── config/settings.py          configuração via env; defaults agora em constantes
+├── constants.py                + mensagens, padrão de cor e defaults de config
+├── errors.py
+├── database/connection.py      db, commit_or_raise
+├── models/                     base.py ganhou ordered_page; task.py sem dict duplicado
+├── controllers/                task, user, category, report
+├── routes/                     blueprints (views)
+├── validators/                 common.py ganhou require_object, validate_name, allow_empty
+├── middlewares/                auth.py, error_handler.py (HTTPException agora em JSON)
+├── utils/
+└── seed.py                     população em uma única transação
+
+## Findings Resolved
+- Non-atomic multi-step writes (AP-10) → seed.py usa uma transação: delete, add_all, flush e um commit_or_raise. Um seed que falha faz rollback e preserva os dados (testado: após falha forçada, 3 users e 10 tasks continuam).
+- Missing input validation (AP-15) → validate_name rejeita nome vazio no create e no update de usuário e categoria. validate_category_color exige `#RRGGBB`.
+- Inconsistent error shapes (AP-16) → HTTPException (404, 405, 415, JSON malformado) responde `{"error": ...}` com o mesmo status e headers. O header `Allow` do 405 foi preservado (testado). CategoryController.update usa require_object, que mantém aceitando `{}` como antes.
+- Duplicated logic (AP-14) → to_user_task_dict deriva de to_dict via USER_TASK_FIELDS. validate_user_name e validate_category_name viraram validate_name. O fragmento order_by/limit/offset virou Persistable.ordered_page, usado em 5 consultas.
+- Magic numbers and strings (AP-22) → constantes INVALID_DATA_MESSAGE, NAME_REQUIRED_MESSAGE, UPDATE_ERROR_MESSAGE, DELETE_ERROR_MESSAGE, CATEGORY_COLOR_PATTERN, DEFAULT_APP_ENV, DEFAULT_HOST e DEFAULT_DATABASE_URL.
+
+## Intentional Behavior Changes
+Todas são correções de validação ou de formato de erro. Rotas, métodos, campos, status e envelopes de respostas válidas ficaram idênticos ao HEAD.
+- PUT /categories/<id> com `name: ""` agora retorna 400 `{"error":"Nome inválido"}` (antes 200 e gravava nome vazio).
+- PUT /categories/<id> com cor fora de `#RRGGBB`, por exemplo `"red"`, agora retorna 400 `{"error":"Cor inválido"}` (antes 200).
+- PUT /users/<id> com `name: ""` agora retorna 400 (antes 200). Só é alcançável com o admin token.
+- Erros do framework (rota inexistente, 415 de Content-Type, JSON malformado) mantêm o status e passam a ter corpo `{"error": "<descrição do Werkzeug>"}` em vez de HTML.
+- Nas chamadas seguintes do smoke, o nome da categoria 1 e do usuário 4 volta ao valor real em vez de `""`. É consequência das mudanças acima.
+
+## Validation
+  ✓ Application boots without errors (3 boots, logs sem Traceback ou DeprecationWarning; `python app.py` e `python seed.py` com PORT/env)
+  ✓ All endpoints respond (admin 63/66 iguais ao baseline do HEAD, anônimo 66/66, Bearer de usuário 64/67; as diferenças são só as intencionais acima)
+  ✓ Response bodies match baseline except intentional changes (diff nos três modos: só as mudanças listadas)
+  ✓ Zero catalog anti-patterns remaining (re-scan por grep dos sinais do catálogo: sem hits reais, sem imports não usados)
+================================
+```
+
+Como validei:
+- **Baseline:** exportei o HEAD com `git archive` para um diretório temporário. Rodei o mesmo script de 66 a 67 chamadas contra o HEAD e contra o código novo, cada um com banco semeado do zero, em porta livre e parado por PID.
+- **Modos:** X-Admin-Token, anônimo (401/403 nas rotas protegidas e rotas públicas iguais) e Bearer de usuário comum. Esse último tem recursos próprios liberados e os de outros usuários com 403.
+- **Seed em produção:** sem as senhas de seed, o seed aborta com `APP_ENV=production`. Isso também foi testado.
+- **Não verificado:** a checagem de concorrência do T-09 não se aplica, porque não adicionei transações em conexão compartilhada. O `delete_with_tasks` não mudou.
+- **Estado do repositório:** não fiz commit. O `git status` já mostrava as modificações da iteração anterior, não commitadas, além das minhas. A venv de validação e os arquivos temporários ficaram só no diretório temporário, que foi removido.

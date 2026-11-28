@@ -2,11 +2,16 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.hybrid import hybrid_method
 from sqlalchemy.orm import joinedload
 
-from constants import CLOSED_STATUSES, DEFAULT_PRIORITY, DEFAULT_STATUS, STATUS_DONE
+from constants import (CLOSED_STATUSES, DEFAULT_PRIORITY, DEFAULT_STATUS, STATUS_DONE, STATUS_MAX_LENGTH,
+                       TAGS_MAX_LENGTH, TASK_STATUSES, TITLE_MAX_LENGTH)
 from database import db
 from models.base import Persistable
 from utils.dates import utcnow
 from utils.helpers import format_date
+
+
+# Fields of the per-user task listing: a subset of `Task.to_dict(with_overdue=True)`.
+USER_TASK_FIELDS = ('id', 'title', 'description', 'status', 'priority', 'created_at', 'due_date', 'overdue')
 
 
 class Task(Persistable, db.Model):
@@ -14,16 +19,16 @@ class Task(Persistable, db.Model):
     not_found_message = 'Task não encontrada'
 
     id = db.Column(db.Integer, primary_key=True)
-    title = db.Column(db.String(200), nullable=False)
+    title = db.Column(db.String(TITLE_MAX_LENGTH), nullable=False)
     description = db.Column(db.Text, nullable=True)
-    status = db.Column(db.String(50), default=DEFAULT_STATUS)
+    status = db.Column(db.String(STATUS_MAX_LENGTH), default=DEFAULT_STATUS)
     priority = db.Column(db.Integer, default=DEFAULT_PRIORITY)
     user_id = db.Column(db.Integer, db.ForeignKey('users.id', ondelete='CASCADE'), nullable=True)
     category_id = db.Column(db.Integer, db.ForeignKey('categories.id', ondelete='SET NULL'), nullable=True)
     created_at = db.Column(db.DateTime, default=utcnow)
-    updated_at = db.Column(db.DateTime, default=utcnow, onupdate=utcnow)
+    updated_at = db.Column(db.DateTime, default=utcnow)
     due_date = db.Column(db.DateTime, nullable=True)
-    tags = db.Column(db.String(500), nullable=True)
+    tags = db.Column(db.String(TAGS_MAX_LENGTH), nullable=True)
 
     user = db.relationship('User', backref='tasks')
     category = db.relationship('Category', backref='tasks')
@@ -32,9 +37,8 @@ class Task(Persistable, db.Model):
 
     @classmethod
     def list_with_relations(cls, limit=None, offset=None):
-        stmt = (select(cls).options(joinedload(cls.user), joinedload(cls.category))
-                .order_by(cls.id).limit(limit).offset(offset))
-        return db.session.scalars(stmt).unique().all()
+        stmt = select(cls).options(joinedload(cls.user), joinedload(cls.category))
+        return db.session.scalars(cls.ordered_page(stmt, limit, offset)).unique().all()
 
     @classmethod
     def search(cls, text, status, priority, user_id, limit=None, offset=None):
@@ -47,12 +51,12 @@ class Task(Persistable, db.Model):
             stmt = stmt.where(cls.priority == priority)
         if user_id is not None:
             stmt = stmt.where(cls.user_id == user_id)
-        return db.session.scalars(stmt.order_by(cls.id).limit(limit).offset(offset)).all()
+        return db.session.scalars(cls.ordered_page(stmt, limit, offset)).all()
 
     @classmethod
     def for_user(cls, user_id, limit, offset):
-        stmt = select(cls).where(cls.user_id == user_id).order_by(cls.id).limit(limit).offset(offset)
-        return db.session.scalars(stmt).all()
+        stmt = select(cls).where(cls.user_id == user_id)
+        return db.session.scalars(cls.ordered_page(stmt, limit, offset)).all()
 
     @classmethod
     def count_by(cls, column, user_id=None):
@@ -61,6 +65,12 @@ class Task(Persistable, db.Model):
         if user_id is not None:
             stmt = stmt.where(cls.user_id == user_id)
         return dict(db.session.execute(stmt).all())
+
+    @classmethod
+    def status_counts(cls, user_id=None):
+        """Task count for every known status (zero when absent), optionally for one user."""
+        counts = cls.count_by(cls.status, user_id)
+        return {status: counts.get(status, 0) for status in TASK_STATUSES}
 
     @classmethod
     def count_high_priority(cls, user_id, max_priority):
@@ -79,8 +89,8 @@ class Task(Persistable, db.Model):
 
     @classmethod
     def overdue(cls, limit, offset):
-        stmt = select(cls).where(cls.is_overdue(utcnow())).order_by(cls.id).limit(limit).offset(offset)
-        return db.session.scalars(stmt).all()
+        stmt = select(cls).where(cls.is_overdue(utcnow()))
+        return db.session.scalars(cls.ordered_page(stmt, limit, offset)).all()
 
     @classmethod
     def count_overdue(cls, user_id=None):
@@ -135,13 +145,5 @@ class Task(Persistable, db.Model):
         return data
 
     def to_user_task_dict(self):
-        return {
-            'id': self.id,
-            'title': self.title,
-            'description': self.description,
-            'status': self.status,
-            'priority': self.priority,
-            'created_at': str(self.created_at),
-            'due_date': format_date(self.due_date),
-            'overdue': self.is_overdue(utcnow()),
-        }
+        data = self.to_dict(with_overdue=True)
+        return {field: data[field] for field in USER_TASK_FIELDS}

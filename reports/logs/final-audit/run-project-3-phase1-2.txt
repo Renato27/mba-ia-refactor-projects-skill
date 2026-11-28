@@ -1,0 +1,74 @@
+Não rodei nada (Bash foi negado e as Fases 1 e 2 são somente leitura). Contei linhas e fiz as buscas do catálogo com Grep, e li os 37 arquivos-fonte inteiros. Não executei o app, então os efeitos citados em AP-15 e AP-16 vêm da leitura do código.
+
+```
+================================
+PHASE 1: PROJECT ANALYSIS
+================================
+Language:      Python (version not declared)
+Framework:     Flask 3.0.0
+Dependencies:  flask-sqlalchemy 3.1.1, flask-cors 4.0.0 (werkzeug e itsdangerous vêm com o Flask)
+Domain:        Gerenciamento de tarefas (Task, User, Category)
+Architecture:  Layered MVC (iteração anterior do refactor-arch): routes finas, controllers com DI, models com SQLAlchemy, validators, middlewares de auth e erro, config
+Source files:  37 files analyzed (~1407 lines)
+DB tables:     users, tasks, categories (SQLite sqlite:///tasks.db; create_all no boot)
+Entry point:   app.py (python app.py, porta 5000 via PORT, host 127.0.0.1); seed separado: python seed.py
+Endpoints:     22 routes
+  GET /, GET /health
+  POST /login
+  GET /tasks, POST /tasks, GET /tasks/<id>, PUT /tasks/<id>, DELETE /tasks/<id>, GET /tasks/search, GET /tasks/stats
+  GET /users, POST /users, GET /users/<id>, PUT /users/<id>, DELETE /users/<id>, GET /users/<id>/tasks
+  GET /categories, POST /categories, PUT /categories/<id>, DELETE /categories/<id>
+  GET /reports/summary, GET /reports/user/<id>
+================================
+```
+
+```
+================================
+ARCHITECTURE AUDIT REPORT
+================================
+Project: task-manager-api
+Stack:   Python + Flask 3.0.0
+Files:   37 analyzed | ~1407 lines of code
+
+## Summary
+CRITICAL: 0 | HIGH: 0 | MEDIUM: 3 | LOW: 2
+Deprecated APIs: none found
+
+## Findings
+
+### [MEDIUM] Missing Input Validation (AP-15)
+File: controllers/user_controller.py:94-100, validators/task_validator.py:25-29, validators/task_validator.py:51-58, utils/pagination.py:13-20
+Description: Em login(), `email` só é testado com `not email` e vai direto para find_by_email, sem checar que é str (o `password` tem isinstance, o email não). validate_priority aceita o float NaN: as comparações com NaN são falsas e `priority != int(priority)` levanta ValueError. parse_optional_int e Paginator.parse convertem com int() sem limite de faixa, então valores gigantes viram parâmetro de SQL (offset, priority, user_id).
+Impact: Entradas malformadas (email como objeto/lista, NaN, inteiros enormes) tendem a cair no handler genérico e responder 500 "Erro interno" em vez de 400. A falha de driver é inferida pela leitura, não foi executada.
+Recommendation: Validar o tipo de email no login com o mesmo validador usado no cadastro, rejeitar valores não finitos em validate_priority e limitar a faixa dos inteiros de query (page/limit/priority/user_id), sempre com 400 (T-11).
+
+### [MEDIUM] Duplicated Logic (AP-14)
+File: controllers/task_controller.py:99-111, controllers/report_controller.py:41-50, controllers/report_controller.py:53-55, controllers/task_controller.py:113-126, controllers/task_controller.py:79, models/task.py:24, middlewares/auth.py:48-51, middlewares/auth.py:54-56, middlewares/auth.py:64-66
+Description: O mapa status→contagem (pending/in_progress/done/cancelled + completion_rate) é montado à mão em TaskController.stats e ReportController.user_report, enquanto _tasks_by_status itera TASK_STATUSES. _existing_user_id e _existing_category_id são cópias com um nome trocado. `updated_at` é atribuído em update (`task.updated_at = utcnow()`) e também por `onupdate=utcnow` na coluna. O `if user is None: raise UnauthorizedError('Autenticação necessária')` aparece três vezes em Auth.
+Impact: Mudar um status ou uma regra de auth exige editar várias cópias; o comportamento diverge se uma for esquecida.
+Recommendation: Extrair um helper único de contagem por status (model ou controller), um helper genérico de "id existente" e um `_require_user` em Auth, e manter uma única fonte para updated_at (T-11).
+
+### [MEDIUM] Broad Exception Handling (AP-16)
+File: database/connection.py:29-35, controllers/user_controller.py:47-55
+Description: commit_or_raise captura `Exception` e converte qualquer falha de commit em InternalError 500, inclusive IntegrityError. O cadastro verifica o email com find_by_email e só depois insere (check-then-insert), então a violação do unique em `users.email` por duas requisições concorrentes vira 500 "Erro ao criar usuário".
+Impact: Conflito legítimo (email duplicado em corrida) é reportado como erro interno; a causa fica só no log.
+Recommendation: Tratar IntegrityError separadamente em commit_or_raise (ConflictError 409) e manter o rollback e o log no caminho genérico (T-07).
+
+### [LOW] Magic Numbers (AP-22)
+File: models/user.py:27-29, models/task.py:17, models/task.py:19, models/task.py:26, models/category.py:12-14, controllers/user_controller.py:46
+Description: Os comprimentos das colunas (`String(100)`, `String(150)`, `String(200)`, `String(500)`, `String(300)`, `String(7)`) repetem à mão NAME_MAX_LENGTH, EMAIL_MAX_LENGTH, TITLE_MAX_LENGTH, TAGS_MAX_LENGTH, CATEGORY_DESCRIPTION_MAX_LENGTH e CATEGORY_COLOR_MAX_LENGTH de constants.py. A mensagem 'Senha deve ter no mínimo 4 caracteres' embute o 4 de PASSWORD_MIN_LENGTH.
+Impact: Esquema e validadores podem divergir silenciosamente; mudar o mínimo da senha deixa a mensagem desatualizada.
+Recommendation: Usar as constantes nas colunas e montar a mensagem a partir de PASSWORD_MIN_LENGTH (T-14).
+
+### [LOW] Poor Naming (AP-23)
+File: controllers/task_controller.py:17-21, controllers/task_controller.py:43, controllers/user_controller.py:13-17, controllers/user_controller.py:53, controllers/category_controller.py:9-12, controllers/category_controller.py:26, controllers/report_controller.py:10-14
+Description: Os atributos `self.tasks`, `self.users`, `self.categories` guardam as classes de model e não coleções, e são chamados como construtores (`self.tasks(title=...)`, `self.users(name=...)`).
+Impact: A leitura sugere uma lista de registros; quem lê pode tentar iterar ou indexar o atributo.
+Recommendation: Renomear para `task_model`, `user_model`, `category_model` nos controllers e nos pontos de construção (T-14).
+
+================================
+Total: 5 findings
+================================
+```
+
+Phase 2 complete. Proceed with refactoring (Phase 3)? [y/n]
