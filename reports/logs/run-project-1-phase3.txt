@@ -1,0 +1,66 @@
+================================
+PHASE 3: REFACTORING COMPLETE
+================================
+## New Project Structure
+```
+app.py                    # launcher + create_app() (composition root); `python app.py` continua valendo
+.env.example              # variáveis de ambiente documentadas
+constants.py              # categorias, status, faixas de desconto, versão
+errors.py                 # AppError, ValidationError, NotFound, Unauthorized, Forbidden
+config/settings.py        # Settings lidas do ambiente (PORT, HOST, ADMIN_TOKEN, ...)
+database/connection.py    # conexão por requisição (flask.g), schema e seed no boot
+models/                   # único lugar com SQL (parametrizado)
+  product_model.py  user_model.py  order_model.py  system_model.py
+controllers/              # casos de uso, regras, levantam erros tipados
+  product_controller.py  user_controller.py  order_controller.py  system_controller.py
+views/                    # Blueprints: METHOD + path → controller
+  product_views.py  user_views.py  order_views.py  system_views.py
+validators/               # validação de produto e pedido
+middlewares/              # error_handler.py (handler central), auth.py (token de admin)
+utils/security.py         # hash de senha e migração de hash legado
+```
+Removidos: `controllers.py`, `models.py`, `database.py`.
+
+## Findings Resolved
+- SQL Injection (AP-02) → todas as queries com placeholders `?` (T-02).
+- Hardcoded Credentials (AP-01) → `SECRET_KEY` lida do ambiente, com fallback aleatório por processo (T-01).
+- Insecure password storage (AP-04) → hash `scrypt` do werkzeug. Os seeds são hasheados e o login migra senhas legadas em texto puro (T-04).
+- Sensitive data exposure (AP-05) → `senha` não é mais retornada, e `/health` não expõe `secret_key`, `db_path` e `debug` (T-05).
+- Admin endpoints sem auth (AP-06) → `/admin/*` exigem o header `X-Admin-Token` (valor de `ADMIN_TOKEN`) e ficam desativados (403) se o token não estiver definido (T-06).
+- Insecure runtime config (AP-11) → debug desligado por padrão, host/porta/debug/CORS via ambiente, porta 5000 por padrão com override `PORT` (T-01, T-15).
+- Non-atomic writes (AP-10) → `criar_pedido` roda numa transação (`with db`) e faz rollback em erro (T-09).
+- Global mutable state (AP-08) e Tight coupling (AP-09) → conexão por requisição, models e controllers recebem as dependências por construtor (T-10).
+- Business logic in controllers (AP-07) e Misplaced responsibility (AP-19) → SQL só nos models, rotas só nas views, `app.py` só faz bootstrap (T-03, T-15).
+- N+1 (AP-13) → pedidos e itens vêm de um único `JOIN` (T-08).
+- Duplicated logic (AP-14) e Missing validation (AP-15) → validadores únicos, com checagem de tipo e de quantidade negativa (T-11).
+- Broad exception handling (AP-16) → handler central, sem `str(e)` nas respostas (T-07).
+- print (AP-21) → `logging`. Magic numbers (AP-22) → `constants.py`. Naming e unused imports (AP-23, AP-24) → limpos (T-13, T-14). Os parâmetros de rota `<int:id>` foram mantidos porque fazem parte do contrato.
+- **Não resolvidos:**
+  - AP-18 (integridade referencial): FKs com cascade mudariam o comportamento observável. Pedidos para usuários inexistentes seriam rejeitados, e itens de pedido de produtos deletados sumiriam do histórico em vez de aparecer como "Desconhecido".
+  - AP-20 (paginação): mudaria o contrato das listas. Não foi adicionada.
+  - AP-12 (autorização nas rotas de usuário e pedido): exigir token nessas rotas quebraria o contrato. Só os endpoints de admin foram protegidos.
+  - AP-11, parte do CORS: a origem padrão continua `*`, restringível por `CORS_ORIGINS`.
+
+## Intentional Behavior Changes
+- `GET /usuarios` e `GET /usuarios/<id>`: o campo `senha` foi removido (segurança).
+- `GET /health`: removidos `secret_key`, `db_path` e `debug` (segurança). Em caso de falha, o 500 traz um `detalhes` genérico em vez de `str(e)`.
+- `POST /admin/reset-db` e `POST /admin/query`: agora exigem `X-Admin-Token` (403 sem ele ou se `ADMIN_TOKEN` não estiver definido). `/admin/query` continua aceitando SQL arbitrário para quem tem o token. Erros de SQL retornam 500 genérico em vez de `str(e)`.
+- `POST /login` com `' OR '1'='1`: era 200, agora 401, pela correção do SQL injection.
+- Senhas: novos usuários e seeds ficam com hash. Logins antigos seguem funcionando (migração testada com um banco legado).
+- Host padrão: `127.0.0.1` em vez de `0.0.0.0`, e debug desligado por padrão. Ambos são configuráveis por `HOST` e `APP_DEBUG`.
+- Entradas que antes causavam 500 agora dão 400 (`T-11`, não são mudanças de segurança): `preco_min` ou `preco_max` não numéricos, `preco`/`estoque`/`nome` com tipo errado, itens de pedido inválidos ou com quantidade negativa, e corpo JSON ausente em `/login` e `/pedidos/<id>/status`.
+- Erros 500 inesperados retornam `{"erro": "Erro interno do servidor"}`, em vez da mensagem da exceção.
+
+## Validation
+  ✓ Application boots without errors
+  ✓ All endpoints respond (51/51 match baseline status codes, exceto as 5 mudanças intencionais ou de robustez listadas acima)
+  ✓ Response bodies match baseline except intentional changes
+  ✓ Zero catalog anti-patterns remaining (exceto os leftovers listados: AP-18, AP-20, AP-12 e CORS padrão `*`)
+================================
+
+Notas sobre a validação:
+- O log do boot não tem tracebacks nem `DeprecationWarning`.
+- Os 51 requests foram rodados no original e no refatorado, com banco novo e a mesma ordem. O refatorado rodou com `ADMIN_TOKEN` definido.
+- O re-scan achou só f-strings SQL com nomes de tabela fixos (`system_model.py`, `user_model.py`) e um `except Exception` no health. Ambos são justificados.
+- Nenhum processo ficou ativo e os arquivos temporários foram removidos.
+- Nada foi commitado. A git status mostra as remoções e adições para você revisar e commitar.

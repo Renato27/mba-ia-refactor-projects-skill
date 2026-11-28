@@ -1,0 +1,43 @@
+import logging
+
+from constants import ORDER_STATUSES, ORDER_STATUS_APPROVED, ORDER_STATUS_CANCELED
+from errors import ValidationError
+from validators.order_validator import validate_order
+
+log = logging.getLogger(__name__)
+
+
+class OrderController:
+    def __init__(self, orders):
+        self.orders = orders
+
+    def create(self, dados):
+        usuario_id, itens = validate_order(dados)
+        resultado = self.orders.create(usuario_id, itens)
+        if "erro" in resultado:
+            raise ValidationError(resultado["erro"], {"sucesso": False})
+        # Placeholders for real integrations (email/SMS/push); only logged for now.
+        log.info("Pedido %s criado para usuario %s (notificações email/sms/push enfileiradas)",
+                 resultado["pedido_id"], usuario_id)
+        return resultado
+
+    def list_by_user(self, usuario_id):
+        return self.orders.list_by_user(usuario_id)
+
+    def list_all(self):
+        return self.orders.list_all()
+
+    def update_status(self, pedido_id, dados):
+        if not dados:
+            raise ValidationError("Dados inválidos")
+        novo_status = dados.get("status", "")
+        if novo_status not in ORDER_STATUSES:
+            raise ValidationError("Status inválido")
+        self.orders.update_status(pedido_id, novo_status)
+        if novo_status == ORDER_STATUS_APPROVED:
+            log.info("Pedido %s aprovado. Preparar envio.", pedido_id)
+        if novo_status == ORDER_STATUS_CANCELED:
+            log.info("Pedido %s cancelado. Devolver estoque.", pedido_id)
+
+    def sales_report(self):
+        return self.orders.sales_report()
