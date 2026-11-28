@@ -177,6 +177,10 @@ O PROMPT pede que os endpoints originais continuem respondendo e também que os 
 | `/health` do P1 mostra o ambiente real (`development` por padrão) em vez do `"producao"` fixo | P1 | O valor fixo não correspondia à configuração. |
 | `DELETE` de usuário apaga matrícula e pagamento em cascata, e produto com pedido é desativado em vez de sumir | P1, P2 | Dados órfãos (AP-18). |
 
+Decisões tomadas por mim como dono do projeto, depois de revisar os relatórios:
+- Manter a autenticação nas rotas protegidas. Os endpoints originais continuam respondendo igual para quem envia credencial, e as falhas CRITICAL/HIGH ficam corrigidas.
+- Manter a migração de senhas MD5 no task-manager-api, para que usuários de bancos antigos consigam entrar. É a única ocorrência que o re-scan do catálogo ainda mostra, e ela é intencional.
+
 ### Estrutura antes e depois
 
 Projeto 1:
