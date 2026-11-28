@@ -1,6 +1,6 @@
 # Refatoração Arquitetural Automatizada — Skill `refactor-arch`
 
-Entrega do desafio "Criação de Skills — Refatoração Arquitetural Automatizada" (enunciado completo em [`PROMPT.md`](PROMPT.md)).
+Entrega do desafio "Criação de Skills — Refatoração Arquitetural Automatizada" (enunciado no [repositório base](https://github.com/devfullcycle/mba-ia-refactor-projects-skill)).
 
 A skill `refactor-arch` (Claude Code, `.claude/skills/refactor-arch/`) analisa uma codebase backend de qualquer stack, audita contra um catálogo de anti-patterns, gera um relatório por severidade, pede confirmação e então refatora para MVC validando que a aplicação continua funcionando.
 

@@ -10,3 +10,6 @@ venv/
 # SQLite
 *.db
 instance/
+
+# Enunciado local do desafio (não versionado)
+PROMPT.md
