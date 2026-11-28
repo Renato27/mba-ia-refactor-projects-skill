@@ -1,16 +1,18 @@
 from constants import DEFAULT_CATEGORY_COLOR
-from errors import NotFoundError, ValidationError
-from utils.pagination import parse_pagination
+from errors import ValidationError
+from validators.category_validator import (validate_category_color, validate_category_description,
+                                           validate_category_name)
 from validators.common import require_payload
 
 
 class CategoryController:
-    def __init__(self, categories, tasks):
+    def __init__(self, categories, tasks, paginator):
         self.categories = categories
         self.tasks = tasks
+        self.paginator = paginator
 
     def list(self, args):
-        limit, offset = parse_pagination(args)
+        limit, offset = self.paginator.parse(args)
         task_counts = self.tasks.count_by(self.tasks.category_id)
         return [{**category.to_dict(), 'task_count': task_counts.get(category.id, 0)}
                 for category in self.categories.list_all(limit, offset)]
@@ -21,29 +23,27 @@ class CategoryController:
         if not name:
             raise ValidationError('Nome é obrigatório')
 
-        category = self.categories(name=name, description=data.get('description', ''),
-                                   color=data.get('color', DEFAULT_CATEGORY_COLOR))
+        category = self.categories(
+            name=validate_category_name(name),
+            description=validate_category_description(data.get('description', '')),
+            color=validate_category_color(data.get('color', DEFAULT_CATEGORY_COLOR)))
         category.save('Erro ao criar categoria')
         return category.to_dict()
 
     def update(self, category_id, data):
-        category = self._find(category_id)
+        category = self.categories.find_or_raise(category_id)
         if not isinstance(data, dict):
             raise ValidationError('Dados inválidos')
 
-        for field in ('name', 'description', 'color'):
+        validators = {'name': validate_category_name, 'description': validate_category_description,
+                      'color': validate_category_color}
+        for field, validate in validators.items():
             if field in data:
-                setattr(category, field, data[field])
+                setattr(category, field, validate(data[field]))
 
         category.save('Erro ao atualizar')
         return category.to_dict()
 
     def delete(self, category_id):
-        self._find(category_id).delete('Erro ao deletar')
+        self.categories.find_or_raise(category_id).delete('Erro ao deletar')
         return {'message': 'Categoria deletada'}
-
-    def _find(self, category_id):
-        category = self.categories.find(category_id)
-        if not category:
-            raise NotFoundError('Categoria não encontrada')
-        return category

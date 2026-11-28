@@ -1,0 +1,67 @@
+================================
+PHASE 3: REFACTORING COMPLETE
+================================
+## New Project Structure
+```
+app.py                  # create_app(settings), launcher (python app.py), PORT override
+config/settings.py      # env settings: CORS vazio, page size, TTL do token, admin token
+constants.py            # constantes nomeadas (roles, paginação, salt, header, limites)
+errors.py
+database/connection.py  # db, init_db (PRAGMA foreign_keys ligado no SQLite), commit_or_raise
+models/                 # base.py (find_or_raise, list_all, count compartilhados), user, task, category
+controllers/            # task, user, category, report (summary quebrado em métodos privados)
+routes/                 # blueprints finos, cada rota com seu guard de auth
+middlewares/auth.py     # Auth: optional / required / admin_required / self_or_admin
+middlewares/error_handler.py
+validators/             # common, task, user, category (novo)
+utils/                  # dates, helpers, pagination (Paginator), tokens (issue + verify)
+seed.py                 # python seed.py, senhas por env com fallback de desenvolvimento
+```
+
+## Findings Resolved
+- Unauthenticated destructive/admin endpoints (AP-06) → todas as rotas não públicas exigem credencial; `DELETE /tasks/<id>` só para o dono ou admin; `POST /users` com `role` diferente de `user` só por admin.
+- Forgeable/unverified auth tokens (AP-12) → `TokenSigner.verify` com expiração; guard aceita `Bearer` ou `X-Admin-Token`; ownership em `/users/<id>`, `/users/<id>/tasks`, `/reports/user/<id>` e nas escritas de tasks.
+- Insecure password storage (AP-04) → MD5 sem sal embrulhado em scrypt no boot (inclusive de quem nunca loga); regravado nativamente no próximo login. O tamanho mínimo da senha não mudou, como pedido.
+- Insecure runtime configuration (AP-11) → CORS sem acesso por padrão; só liga com `CORS_ORIGINS`.
+- Business logic in controllers (AP-07) → re-hash de senha foi para `User.upgrade_legacy_hash`; `summary` dividido em métodos pequenos; `update` usa validators e o `find_or_raise` do model.
+- Referential integrity (AP-18) → FKs com `ondelete` e `PRAGMA foreign_keys` ligado; `user_id`/`category_id` inexistentes, `0` ou de tipo inválido viram 404/400 em vez de gravar valor pendurado.
+- Missing pagination (AP-20) → `Paginator` com padrão 100 e teto 500 em todas as listagens e no `/reports/summary`.
+- Missing input validation (AP-15) → validators de categoria, nome de usuário, descrição, tags, prioridade (rejeita bool e não inteiros) e ids.
+- Duplicated logic (AP-14) → `list_all`, `count` e `find_or_raise` em `Persistable`; os três `_find` removidos.
+- Misplaced responsibility (AP-19) → `validate_email` movido para `validators/user_validator.py`.
+- Hardcoded credentials (AP-01) → senhas do seed vêm de `SEED_*_PASSWORD`; o fallback segue sendo literal, por decisão do revisor (ver leftovers).
+- Magic numbers, naming, unused code (AP-22, AP-23, AP-24) → constantes nomeadas, seed reescrito com nomes descritivos, `category_id` na rota, `marshmallow`, `requests` e `python-dotenv` removidos de `requirements.txt`.
+
+Correção ao relatório da Fase 2: o AP-18 dizia que apagar uma categoria deixava tasks pendentes. Testei no código original e isso não acontece, porque o ORM já zera `category_id`. O problema real era a falta de enforcement de FK, e foi esse que corrigi.
+
+## Intentional Behavior Changes
+- Sem credencial, rotas não públicas respondem 401 (antes eram abertas, e as três rotas de admin davam 403). Públicas: `/`, `/health`, `POST /login`, `POST /users`.
+- Com `X-Admin-Token` válido em todas as chamadas, as 83 requisições do smoke têm o mesmo status e corpo de antes.
+- Bearer de usuário comum: 403 ao acessar `/users/<id>`, `/users/<id>/tasks` e `/reports/user/<id>` de outro usuário, e ao alterar, apagar ou atribuir tasks de outro. Rotas administrativas dão 403. Token de usuário inativo dá 401.
+- `POST /users` com `role` diferente de `user` por anônimo ou usuário comum: 403.
+- Listagens: máximo de 100 itens por padrão e `limit` limitado a 500. As respostas só mudam com mais de 100 registros.
+- Entradas que antes davam 500 ou gravavam lixo agora dão 400 ou 404: `name` nulo em categoria, `description`/`tags` não string, `priority` bool ou fracionário, `user_id`/`category_id` com tipo inválido, `0` ou inexistente. Strings numéricas (`"2"`) continuam aceitas.
+- Nome de usuário ou categoria e e-mail acima do tamanho da coluna: 400.
+- `TokenSigner` ganhou TTL (`TOKEN_TTL_SECONDS`, padrão 86400); o token do login segue na mesma chave.
+
+## Validation
+  ✓ Application boots without errors (log sem Traceback, erro ou DeprecationWarning após o boot e o smoke)
+  ✓ All endpoints respond (83/83 match baseline status codes, com `X-Admin-Token`)
+  ✓ Response bodies match baseline except intentional changes (diff idêntico; nenhuma diferença nos corpos no modo admin)
+  ✗ Zero catalog anti-patterns remaining (leftovers abaixo)
+================================
+
+**Leftovers do re-scan**
+- AP-01: `seed.py:18-20` ainda tem os fallbacks literais `1234`, `abcd` e `pass`, por decisão do revisor. O seed avisa quando os usa.
+- AP-04: `hashlib.md5` em `models/user.py:20` só calcula o digest para verificar hashes legados embrulhados. Nada é gravado em MD5.
+- AP-14: a regra de atraso continua em dois lugares, `_overdue_clause` (SQL) e `is_overdue` (Python), porque não há como compartilhar uma expressão entre SQL e Python. Os dois usam `CLOSED_STATUSES`.
+- AP-20: `Task.for_user` sem limite continua em `user_report` (agregação de um usuário) e em `delete_with_tasks` (cascade).
+- Não conferi na documentação se `Model.query` é legado no Flask-SQLAlchemy 3.1. O seed deixou de usá-lo, então nenhum uso permanece.
+
+**Verificações extras (script próprio, 38/38 OK):** migração de MD5 em banco legado criado antes do boot, ownership por Bearer, FK imposta pelo banco, teto de paginação, ausência de header CORS por padrão e 20 escritas concorrentes todas com 201. O `pyflakes` rodou antes das edições finais (achou só o `hmac` que removi). Depois delas só rodei boot, smoke e o script extra; o `pyflakes` não rodou de novo.
+
+**Fora do que fiz:**
+- Não commitei nada.
+- O `git status` mostra arquivos modificados em `code-smells-project`, `ecommerce-api-legacy`, `reports` e no `README.md` desta pasta (uma troca de travessão). Não toquei neles; parece haver outra sessão ou processo editando o repositório. Só editei a seção Configuração do README e adicionei a seção Autenticação.
+- Existe um `.venv` na pasta do projeto (ignorado pelo git) que não criei.
+- Há algo escutando na porta 5000 que não é meu; minhas validações usaram portas aleatórias e foram encerradas.

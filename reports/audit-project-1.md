@@ -1,4 +1,4 @@
-# Audit Report — code-smells-project
+# Relatório de auditoria: code-smells-project
 
 Saída da Fase 2 da skill `/refactor-arch` (Claude Code, modelo Sonnet), executada em `code-smells-project/` antes de qualquer modificação. Log completo: [`logs/run-project-1-phase1-2.txt`](logs/run-project-1-phase1-2.txt).
 

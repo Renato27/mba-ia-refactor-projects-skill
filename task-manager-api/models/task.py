@@ -1,4 +1,5 @@
 from sqlalchemy import func, select
+from sqlalchemy.ext.hybrid import hybrid_method
 from sqlalchemy.orm import joinedload
 
 from constants import CLOSED_STATUSES, DEFAULT_PRIORITY, DEFAULT_STATUS, STATUS_DONE
@@ -10,14 +11,15 @@ from utils.helpers import format_date
 
 class Task(Persistable, db.Model):
     __tablename__ = 'tasks'
+    not_found_message = 'Task não encontrada'
 
     id = db.Column(db.Integer, primary_key=True)
     title = db.Column(db.String(200), nullable=False)
     description = db.Column(db.Text, nullable=True)
     status = db.Column(db.String(50), default=DEFAULT_STATUS)
     priority = db.Column(db.Integer, default=DEFAULT_PRIORITY)
-    user_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=True)
-    category_id = db.Column(db.Integer, db.ForeignKey('categories.id'), nullable=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('users.id', ondelete='CASCADE'), nullable=True)
+    category_id = db.Column(db.Integer, db.ForeignKey('categories.id', ondelete='SET NULL'), nullable=True)
     created_at = db.Column(db.DateTime, default=utcnow)
     updated_at = db.Column(db.DateTime, default=utcnow, onupdate=utcnow)
     due_date = db.Column(db.DateTime, nullable=True)
@@ -48,18 +50,26 @@ class Task(Persistable, db.Model):
         return db.session.scalars(stmt.order_by(cls.id).limit(limit).offset(offset)).all()
 
     @classmethod
-    def for_user(cls, user_id):
-        return db.session.scalars(select(cls).where(cls.user_id == user_id).order_by(cls.id)).all()
+    def for_user(cls, user_id, limit, offset):
+        stmt = select(cls).where(cls.user_id == user_id).order_by(cls.id).limit(limit).offset(offset)
+        return db.session.scalars(stmt).all()
 
     @classmethod
-    def count(cls):
-        return db.session.scalar(select(func.count()).select_from(cls))
+    def count_by(cls, column, user_id=None):
+        """Map of column value to task count (a single GROUP BY query), optionally for one user."""
+        stmt = select(column, func.count()).group_by(column)
+        if user_id is not None:
+            stmt = stmt.where(cls.user_id == user_id)
+        return dict(db.session.execute(stmt).all())
 
     @classmethod
-    def count_by(cls, column):
-        """Map of column value to task count (a single GROUP BY query)."""
-        rows = db.session.execute(select(column, func.count()).group_by(column)).all()
-        return dict(rows)
+    def count_high_priority(cls, user_id, max_priority):
+        return db.session.scalar(
+            select(func.count()).select_from(cls).where(cls.user_id == user_id, cls.priority <= max_priority))
+
+    @classmethod
+    def delete_all_for_user(cls, user_id):
+        db.session.execute(db.delete(cls).where(cls.user_id == user_id))
 
     @classmethod
     def count_done_by_user(cls):
@@ -68,9 +78,16 @@ class Task(Persistable, db.Model):
         return dict(rows)
 
     @classmethod
-    def overdue(cls):
-        stmt = select(cls).where(cls.due_date < utcnow(), cls.status.notin_(CLOSED_STATUSES)).order_by(cls.id)
+    def overdue(cls, limit, offset):
+        stmt = select(cls).where(cls.is_overdue(utcnow())).order_by(cls.id).limit(limit).offset(offset)
         return db.session.scalars(stmt).all()
+
+    @classmethod
+    def count_overdue(cls, user_id=None):
+        stmt = select(func.count()).select_from(cls).where(cls.is_overdue(utcnow()))
+        if user_id is not None:
+            stmt = stmt.where(cls.user_id == user_id)
+        return db.session.scalar(stmt)
 
     @classmethod
     def count_created_since(cls, moment):
@@ -83,8 +100,15 @@ class Task(Persistable, db.Model):
 
     # ---- rules and serialization ---------------------------------------
 
-    def is_overdue(self):
-        return bool(self.due_date and self.due_date < utcnow() and self.status not in CLOSED_STATUSES)
+    # The one overdue rule: due date passed and the task is not closed. SQLAlchemy's hybrid_method
+    # evaluates it on an instance (below) and, via `.expression`, inside queries.
+    @hybrid_method
+    def is_overdue(self, now):
+        return bool(self.due_date and self.due_date < now and self.status not in CLOSED_STATUSES)
+
+    @is_overdue.expression
+    def is_overdue(cls, now):
+        return db.and_(cls.due_date < now, cls.status.notin_(CLOSED_STATUSES))
 
     def to_dict(self, with_overdue=False):
         data = {
@@ -101,7 +125,7 @@ class Task(Persistable, db.Model):
             'tags': self.tags.split(',') if self.tags else [],
         }
         if with_overdue:
-            data['overdue'] = self.is_overdue()
+            data['overdue'] = self.is_overdue(utcnow())
         return data
 
     def to_list_dict(self):
@@ -119,5 +143,5 @@ class Task(Persistable, db.Model):
             'priority': self.priority,
             'created_at': str(self.created_at),
             'due_date': format_date(self.due_date),
-            'overdue': self.is_overdue(),
+            'overdue': self.is_overdue(utcnow()),
         }

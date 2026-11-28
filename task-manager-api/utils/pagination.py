@@ -1,15 +1,20 @@
 from errors import ValidationError
 
 
-def parse_pagination(args):
-    """Optional `page`/`limit` query params. Without them the full list is returned (original behavior)."""
-    if 'page' not in args and 'limit' not in args:
-        return None, None
-    try:
-        page = int(args.get('page', 1))
-        limit = int(args.get('limit', 20))
-    except (TypeError, ValueError):
-        raise ValidationError('Parâmetros de paginação inválidos')
-    if page < 1 or limit < 1:
-        raise ValidationError('Parâmetros de paginação inválidos')
-    return limit, (page - 1) * limit
+class Paginator:
+    """`page`/`limit` query params with a configured default and a hard maximum page size."""
+
+    def __init__(self, default_size, max_size):
+        self.default_size = default_size
+        self.max_size = max_size
+
+    def parse(self, args):
+        try:
+            page = int(args.get('page', 1))
+            limit = int(args.get('limit', self.default_size))
+        except (TypeError, ValueError):
+            raise ValidationError('Parâmetros de paginação inválidos')
+        if page < 1 or limit < 1:
+            raise ValidationError('Parâmetros de paginação inválidos')
+        limit = min(limit, self.max_size)
+        return limit, (page - 1) * limit

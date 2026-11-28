@@ -1,4 +1,4 @@
-# Audit Report — task-manager-api
+# Relatório de auditoria: task-manager-api
 
 Saída da Fase 2 da skill `/refactor-arch` (Claude Code, modelo Sonnet), executada em `task-manager-api/` antes de qualquer modificação. Log completo: [`logs/run-project-3-phase1-2.txt`](logs/run-project-3-phase1-2.txt).
 

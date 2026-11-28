@@ -1,8 +1,9 @@
 from datetime import datetime
 
-from constants import (DATE_FORMAT, PRIORITY_MAX, PRIORITY_MIN, TASK_STATUSES,
+from constants import (DATE_FORMAT, PRIORITY_MAX, PRIORITY_MIN, TAGS_MAX_LENGTH, TASK_STATUSES,
                        TITLE_MAX_LENGTH, TITLE_MIN_LENGTH)
 from errors import ValidationError
+from validators.common import validate_text
 
 
 def validate_title(title):
@@ -22,10 +23,16 @@ def validate_status(status):
 
 
 def validate_priority(priority):
-    is_number = isinstance(priority, (int, float))
-    if not is_number or priority < PRIORITY_MIN or priority > PRIORITY_MAX:
+    is_number = isinstance(priority, (int, float)) and not isinstance(priority, bool)
+    if not is_number or priority < PRIORITY_MIN or priority > PRIORITY_MAX or priority != int(priority):
         raise ValidationError(f'Prioridade deve ser entre {PRIORITY_MIN} e {PRIORITY_MAX}')
-    return priority
+    return int(priority)
+
+
+def validate_description(description):
+    if description is not None and not isinstance(description, str):
+        raise ValidationError('Descrição inválida')
+    return description
 
 
 def parse_due_date(value, error_message):
@@ -37,8 +44,8 @@ def parse_due_date(value, error_message):
 
 def normalize_tags(tags):
     if isinstance(tags, list):
-        return ','.join(str(tag) for tag in tags)
-    return tags
+        tags = ','.join(str(tag) for tag in tags)
+    return validate_text(tags, 'Tags', TAGS_MAX_LENGTH, nullable=True)
 
 
 def parse_optional_int(args, name, error_message):

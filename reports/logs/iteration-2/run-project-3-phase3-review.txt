@@ -1,0 +1,72 @@
+================================
+PHASE 3: REFACTORING COMPLETE
+================================
+## New Project Structure
+```
+app.py                  # create_app(settings), launcher (python app.py), PORT override
+config/settings.py      # env settings: APP_ENV, CORS vazio, page size, TTL do token, admin token
+constants.py            # constantes nomeadas (roles, paginação, porta, salt, header, limites)
+errors.py
+database/connection.py  # db, init_db (PRAGMA foreign_keys ligado no SQLite), commit_or_raise
+models/                 # base.py (find_or_raise, list_all, count), user, task (is_overdue como regra única), category
+controllers/            # task, user, category, report (user_report só com agregações SQL)
+routes/                 # blueprints finos, cada rota com seu guard de auth
+middlewares/auth.py     # Auth: optional / required / admin_required / self_or_admin
+middlewares/error_handler.py
+validators/             # common, task, user, category
+utils/                  # dates, helpers, pagination (Paginator), tokens (issue + verify)
+seed.py                 # python seed.py; senhas por env, demo só fora de produção
+```
+
+## Findings Resolved
+- Unauthenticated destructive/admin endpoints (AP-06) → toda rota não pública exige credencial; `DELETE /tasks/<id>` só para o dono ou admin; `POST /users` com `role` diferente de `user` só por admin.
+- Forgeable/unverified auth tokens (AP-12) → `TokenSigner.verify` com expiração; guard aceita `Bearer` ou `X-Admin-Token`; ownership em `/users/<id>`, `/users/<id>/tasks`, `/reports/user/<id>` e nas escritas de tasks.
+- Insecure password storage (AP-04) → MD5 embrulhado em scrypt no boot (inclusive de quem nunca loga) e regravado nativamente no próximo login. O `hashlib.md5` que sobrou só verifica o hash legado para migrá-lo, então é remediação do próprio achado. O tamanho mínimo da senha não mudou.
+- Hardcoded credentials (AP-01) → senhas do seed vêm de `SEED_*_PASSWORD`. Os valores de demonstração só valem quando `APP_ENV` não é `production` (padrão `development`). Em produção, sem as três senhas o seed aborta antes de apagar qualquer dado.
+- Insecure runtime configuration (AP-11) → CORS sem acesso por padrão; só liga com `CORS_ORIGINS`.
+- Business logic in controllers (AP-07) → re-hash de senha foi para `User.upgrade_legacy_hash`; `summary` dividido em métodos pequenos; `user_report` virou agregações SQL; `update` usa validators e o `find_or_raise` do model.
+- Referential integrity (AP-18) → FKs com `ondelete` e `PRAGMA foreign_keys` ligado; ids inexistentes, `0` ou de tipo inválido viram 404/400. `delete_with_tasks` usa um DELETE em massa na mesma transação.
+- Missing pagination (AP-20) → `Paginator` com padrão 100 e teto 500 em todas as listagens e no `/reports/summary`. `Task.for_user` agora exige `limit` e `offset`, então nenhuma consulta de lista fica sem limite.
+- Missing input validation (AP-15) → validators de categoria, nome de usuário, descrição, tags, prioridade (rejeita bool e não inteiros) e ids.
+- Duplicated logic (AP-14) → `list_all`, `count` e `find_or_raise` em `Persistable`. A regra de atraso virou um único `hybrid_method` (`Task.is_overdue`), usado na instância e dentro das queries.
+- Misplaced responsibility (AP-19) → `validate_email` movido para `validators/user_validator.py`.
+- Magic numbers, naming, unused code (AP-22, AP-23, AP-24) → constantes nomeadas (incluindo `DEFAULT_PORT`), seed reescrito com nomes descritivos, `category_id` na rota, `marshmallow`, `requests` e `python-dotenv` removidos do manifesto.
+- Sobre o achado AP-18 do relatório: apagar categoria nunca deixou tasks órfãs, porque o ORM já zera `category_id`. O que faltava era enforcement de FK, e foi isso que corrigi.
+- Nada ficou sem resolver.
+
+## Intentional Behavior Changes
+- Sem credencial, rotas não públicas respondem 401 (antes eram abertas, e as três de admin davam 403). Públicas: `/`, `/health`, `POST /login`, `POST /users`.
+- Com `X-Admin-Token` válido, as 86 requisições do smoke têm o mesmo status e corpo do baseline.
+- Bearer de usuário comum: 403 em `/users/<id>`, `/users/<id>/tasks` e `/reports/user/<id>` de outro usuário, e ao alterar, apagar ou atribuir tasks de outro. Rotas de admin dão 403. Token de usuário inativo dá 401.
+- `POST /users` com `role` diferente de `user` por anônimo ou usuário comum: 403.
+- Listagens: máximo de 100 itens por padrão e `limit` limitado a 500. As respostas só mudam com mais de 100 registros.
+- Entrada inválida que o original aceitava por engano agora dá 400 ou 404 (AP-15):
+  - `name` nulo em categoria;
+  - `description` ou `tags` que não são string;
+  - `priority` bool ou fracionário;
+  - `user_id`/`category_id` de tipo inválido, `0` ou inexistente;
+  - nome ou e-mail acima do tamanho da coluna.
+  Strings numéricas (`"2"`) continuam aceitas.
+- O token do login tem TTL (`TOKEN_TTL_SECONDS`, padrão 86400), na mesma chave de antes.
+- Seed: com `APP_ENV=production`, sem as três senhas de `SEED_*_PASSWORD` ele aborta (antes sempre usava as senhas de demonstração).
+
+## Validation
+  ✓ Application boots without errors (logs do baseline, admin e anônimo sem Traceback, erro ou DeprecationWarning)
+  ✓ All endpoints respond (86/86 match baseline status codes, com `X-Admin-Token`, baseline vindo do `git HEAD` original)
+  ✓ Response bodies match baseline except intentional changes (diff idêntico nas 86 requisições, incluindo `/reports/user/1..3` após virarem SQL)
+  ✓ Zero catalog anti-patterns remaining (nada aberto)
+================================
+
+**O que rodei**
+- **Anônimo:** rotas públicas iguais ao baseline e todas as protegidas com 401. `POST /users` com `role=admin` dá 403.
+- **Bearer e outros checks:** script próprio, 48/48 OK, sem nenhum FAIL. Cobre Bearer de usuário comum (próprio recurso permitido, o de outros 403), migração de MD5 em banco legado, seed em produção e em dev, FK imposta pelo banco, teto de paginação, CORS e regra de atraso (SQL igual ao Python).
+- **Concorrência:** 20 criações de task e 10 exclusões de usuário com 3 tasks cada, em paralelo. Nenhum erro, e as contagens bateram (0 tasks órfãs, 33 tasks no fim).
+- **Lint:** `pyflakes` sem avisos.
+- **Re-scan do catálogo:** os hits restantes são as senhas de demonstração com gate de `APP_ENV`, o MD5 de verificação e os status HTTP nomeados nas classes de erro. Todos cobertos pelo contrato.
+- **Cleanup:** nenhum processo meu ficou de pé e a pasta temporária foi removida.
+
+**Estado do repositório**
+- Não commitei nada.
+- Arquivo novo: `validators/category_validator.py`.
+- `README.md` e `.env.example` foram atualizados com `APP_ENV` e a seção de autenticação.
+- Os arquivos modificados em `code-smells-project`, `ecommerce-api-legacy` e `reports` não são meus (relatado antes).

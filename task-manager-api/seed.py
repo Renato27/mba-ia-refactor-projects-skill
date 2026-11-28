@@ -1,103 +1,100 @@
 """Script para popular o banco com dados iniciais"""
+import os
 from datetime import timedelta
 
-from app import app
+from sqlalchemy import delete
+
+from app import app, settings
+from constants import (ADMIN_ROLE, DEFAULT_ROLE, MANAGER_ROLE, STATUS_CANCELLED, STATUS_DONE, STATUS_IN_PROGRESS,
+                       STATUS_PENDING)
 from database import db
+from models.category import Category
 from models.task import Task
 from models.user import User
-from models.category import Category
 from utils.dates import utcnow
+
+# Demo logins, used only outside production. Override each one through its environment variable.
+DEV_PASSWORD_FALLBACKS = {
+    'SEED_ADMIN_PASSWORD': '1234',
+    'SEED_USER_PASSWORD': 'abcd',
+    'SEED_MANAGER_PASSWORD': 'pass',
+}
+
+USERS = [
+    ('João Silva', 'joao@email.com', 'SEED_ADMIN_PASSWORD', ADMIN_ROLE),
+    ('Maria Santos', 'maria@email.com', 'SEED_USER_PASSWORD', DEFAULT_ROLE),
+    ('Pedro Oliveira', 'pedro@email.com', 'SEED_MANAGER_PASSWORD', MANAGER_ROLE),
+]
+
+CATEGORIES = [
+    ('Backend', 'Tarefas de backend', '#3498db'),
+    ('Frontend', 'Tarefas de frontend', '#2ecc71'),
+    ('DevOps', 'Tarefas de infraestrutura', '#e74c3c'),
+    ('Bug', 'Correção de bugs', '#e67e22'),
+]
+
+
+def _tasks_data(users, categories):
+    """Rows as (title, description, status, priority, user index, category index, extra fields)."""
+    now = utcnow()
+    rows = [
+        ('Implementar autenticação JWT', 'Adicionar autenticação real com JWT', STATUS_PENDING, 1, 0, 0,
+         {'due_date': now - timedelta(days=3)}),
+        ('Criar tela de login', 'Tela de login responsiva', STATUS_IN_PROGRESS, 2, 1, 1,
+         {'due_date': now + timedelta(days=5)}),
+        ('Configurar CI/CD', 'Pipeline com GitHub Actions', STATUS_DONE, 2, 2, 2, {'tags': 'devops,ci,github'}),
+        ('Corrigir bug no filtro de busca', 'Filtro não funciona com caracteres especiais', STATUS_PENDING,
+         1, 0, 3, {'due_date': now - timedelta(days=1)}),
+        ('Adicionar paginação na API', 'Endpoints retornam todos os registros', STATUS_PENDING, 3, 0, 0,
+         {'due_date': now + timedelta(days=10)}),
+        ('Escrever testes unitários', 'Cobertura mínima de 80%', STATUS_PENDING, 2, 1, 0, {}),
+        ('Documentar API com Swagger', 'Gerar documentação automática', STATUS_CANCELLED, 4, 2, 0, {}),
+        ('Refatorar models', 'Melhorar organização dos models', STATUS_IN_PROGRESS, 3, 1, 0,
+         {'tags': 'refactor,tech-debt'}),
+        ('Configurar monitoramento', 'Prometheus + Grafana', STATUS_PENDING, 4, 2, 2,
+         {'due_date': now + timedelta(days=20)}),
+        ('Melhorar validações de input', 'Usar marshmallow ou pydantic', STATUS_PENDING, 3, 0, 0,
+         {'tags': 'improvement,validation'}),
+    ]
+    return [Task(title=title, description=description, status=status, priority=priority,
+                 user_id=users[user].id, category_id=categories[category].id, **extra)
+            for title, description, status, priority, user, category, extra in rows]
+
+
+def _create_user(name, email, password_variable, role):
+    password = os.environ.get(password_variable)
+    if not password:
+        if settings.is_production:
+            raise SystemExit(f'{password_variable} é obrigatória quando APP_ENV=production; seed cancelado')
+        password = DEV_PASSWORD_FALLBACKS[password_variable]
+        print(f'  {password_variable} não definida: usando a senha de desenvolvimento para {email}')
+    user = User(name=name, email=email, role=role)
+    user.set_password(password)
+    return user
 
 
 def seed_data():
     with app.app_context():
-
-        Task.query.delete()
-        User.query.delete()
-        Category.query.delete()
+        users = [_create_user(*row) for row in USERS]  # fails before touching data when production lacks passwords
+        for model in (Task, User, Category):
+            db.session.execute(delete(model))
         db.session.commit()
 
-        u1 = User()
-        u1.name = 'João Silva'
-        u1.email = 'joao@email.com'
-        u1.set_password('1234')
-        u1.role = 'admin'
-        db.session.add(u1)
-
-        u2 = User()
-        u2.name = 'Maria Santos'
-        u2.email = 'maria@email.com'
-        u2.set_password('abcd')
-        u2.role = 'user'
-        db.session.add(u2)
-
-        u3 = User()
-        u3.name = 'Pedro Oliveira'
-        u3.email = 'pedro@email.com'
-        u3.set_password('pass')
-        u3.role = 'manager'
-        db.session.add(u3)
-
+        db.session.add_all(users)
         db.session.commit()
 
-        c1 = Category()
-        c1.name = 'Backend'
-        c1.description = 'Tarefas de backend'
-        c1.color = '#3498db'
-        db.session.add(c1)
-
-        c2 = Category()
-        c2.name = 'Frontend'
-        c2.description = 'Tarefas de frontend'
-        c2.color = '#2ecc71'
-        db.session.add(c2)
-
-        c3 = Category()
-        c3.name = 'DevOps'
-        c3.description = 'Tarefas de infraestrutura'
-        c3.color = '#e74c3c'
-        db.session.add(c3)
-
-        c4 = Category()
-        c4.name = 'Bug'
-        c4.description = 'Correção de bugs'
-        c4.color = '#e67e22'
-        db.session.add(c4)
-
+        categories = [Category(name=name, description=description, color=color)
+                      for name, description, color in CATEGORIES]
+        db.session.add_all(categories)
         db.session.commit()
 
-        tasks_data = [
-            {'title': 'Implementar autenticação JWT', 'description': 'Adicionar autenticação real com JWT', 'status': 'pending', 'priority': 1, 'user_id': u1.id, 'category_id': c1.id, 'due_date': utcnow() - timedelta(days=3)},
-            {'title': 'Criar tela de login', 'description': 'Tela de login responsiva', 'status': 'in_progress', 'priority': 2, 'user_id': u2.id, 'category_id': c2.id, 'due_date': utcnow() + timedelta(days=5)},
-            {'title': 'Configurar CI/CD', 'description': 'Pipeline com GitHub Actions', 'status': 'done', 'priority': 2, 'user_id': u3.id, 'category_id': c3.id, 'tags': 'devops,ci,github'},
-            {'title': 'Corrigir bug no filtro de busca', 'description': 'Filtro não funciona com caracteres especiais', 'status': 'pending', 'priority': 1, 'user_id': u1.id, 'category_id': c4.id, 'due_date': utcnow() - timedelta(days=1)},
-            {'title': 'Adicionar paginação na API', 'description': 'Endpoints retornam todos os registros', 'status': 'pending', 'priority': 3, 'user_id': u1.id, 'category_id': c1.id, 'due_date': utcnow() + timedelta(days=10)},
-            {'title': 'Escrever testes unitários', 'description': 'Cobertura mínima de 80%', 'status': 'pending', 'priority': 2, 'user_id': u2.id, 'category_id': c1.id},
-            {'title': 'Documentar API com Swagger', 'description': 'Gerar documentação automática', 'status': 'cancelled', 'priority': 4, 'user_id': u3.id, 'category_id': c1.id},
-            {'title': 'Refatorar models', 'description': 'Melhorar organização dos models', 'status': 'in_progress', 'priority': 3, 'user_id': u2.id, 'category_id': c1.id, 'tags': 'refactor,tech-debt'},
-            {'title': 'Configurar monitoramento', 'description': 'Prometheus + Grafana', 'status': 'pending', 'priority': 4, 'user_id': u3.id, 'category_id': c3.id, 'due_date': utcnow() + timedelta(days=20)},
-            {'title': 'Melhorar validações de input', 'description': 'Usar marshmallow ou pydantic', 'status': 'pending', 'priority': 3, 'user_id': u1.id, 'category_id': c1.id, 'tags': 'improvement,validation'},
-        ]
-
-        for td in tasks_data:
-            t = Task()
-            t.title = td['title']
-            t.description = td['description']
-            t.status = td['status']
-            t.priority = td['priority']
-            t.user_id = td['user_id']
-            t.category_id = td['category_id']
-            if 'due_date' in td:
-                t.due_date = td['due_date']
-            if 'tags' in td:
-                t.tags = td['tags']
-            db.session.add(t)
-
+        db.session.add_all(_tasks_data(users, categories))
         db.session.commit()
         print("Seed concluído com sucesso!")
-        print(f"  {User.query.count()} usuários")
-        print(f"  {Category.query.count()} categorias")
-        print(f"  {Task.query.count()} tasks")
+        print(f"  {User.count()} usuários")
+        print(f"  {Category.count()} categorias")
+        print(f"  {Task.count()} tasks")
+
 
 if __name__ == '__main__':
     seed_data()

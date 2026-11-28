@@ -1,0 +1,122 @@
+================================
+PHASE 1: PROJECT ANALYSIS
+================================
+Language:      Python (versão não declarada)
+Framework:     Flask 3.0.0
+Dependencies:  flask-sqlalchemy 3.1.1, flask-cors 4.0.0, marshmallow 3.20.1, requests 2.31.0, python-dotenv 1.0.0 (os três últimos não são importados em nenhum arquivo)
+Domain:        Gerenciamento de tarefas (Task, User, Category)
+Architecture:  MVC em camadas (routes, controllers, models, validators, config, middlewares, error handler central), já refatorado numa execução anterior
+Source files:  36 files analyzed (~1172 lines)
+DB tables:     tasks, users, categories (SQLite via SQLAlchemy, `sqlite:///tasks.db`, criado no boot com `create_all()`)
+Entry point:   app.py, `python app.py` (127.0.0.1:5000, `PORT` sobrescreve); seed separado: `python seed.py`
+Endpoints:     22 routes
+  GET /, GET /health,
+  POST /login,
+  GET /users, POST /users, GET /users/<id>, PUT /users/<id>, DELETE /users/<id>, GET /users/<id>/tasks,
+  GET /tasks, POST /tasks, GET /tasks/<id>, PUT /tasks/<id>, DELETE /tasks/<id>, GET /tasks/search, GET /tasks/stats,
+  GET /categories, POST /categories, PUT /categories/<id>, DELETE /categories/<id>,
+  GET /reports/summary, GET /reports/user/<id>
+================================
+
+================================
+ARCHITECTURE AUDIT REPORT
+================================
+Project: task-manager-api
+Stack:   Python + Flask 3.0.0
+Files:   36 analyzed | ~1172 lines of code
+
+## Summary
+CRITICAL: 3 | HIGH: 3 | MEDIUM: 5 | LOW: 3
+Deprecated APIs: none found
+
+## Findings
+
+### [CRITICAL] Unauthenticated destructive/admin endpoints (AP-06)
+File: routes/task_routes.py:23-25, routes/category_routes.py:11-17, routes/user_routes.py:15-17, controllers/user_controller.py:34, controllers/user_controller.py:46-48
+Description: `DELETE /tasks/<id>` apaga tarefas sem nenhuma autenticação. `POST /categories` e `PUT /categories/<id>` não usam `admin_required` (só o DELETE usa). `POST /users` aceita o campo `role` do corpo, então qualquer anônimo cria um usuário `admin`.
+Impact: Qualquer chamador anônimo destrói ou altera dados e se promove a administrador.
+Recommendation: Proteger essas rotas com a autenticação de usuário/admin e restringir `role` na criação a quem for admin (T-06).
+
+### [CRITICAL] Hardcoded credentials (AP-01)
+File: seed.py:23, seed.py:30, seed.py:37
+Description: `set_password('1234')`, `set_password('abcd')` e `set_password('pass')` gravam no repositório as senhas de 4 caracteres de três contas, incluindo `joao@email.com`, que é `admin`.
+Impact: Quem tem acesso ao repositório conhece credenciais válidas de um admin em qualquer banco criado por `python seed.py`.
+Recommendation: Ler as senhas de variáveis de ambiente (`SEED_*_PASSWORD`) e gerar senhas aleatórias, exibidas uma vez, quando ausentes (T-01, T-04).
+
+### [CRITICAL] Insecure password storage (AP-04)
+File: models/user.py:12-13, models/user.py:53-60, constants.py:16
+Description: `check_password` ainda compara MD5 sem sal (`hashlib.md5(...)`) para hashes legados. A migração só ocorre no login (user_controller.py:96-101), então usuários que não logam continuam com MD5. `PASSWORD_MIN_LENGTH = 4` aceita senhas muito curtas.
+Impact: Um vazamento do banco expõe senhas MD5 quebráveis de todos os usuários ainda não migrados.
+Recommendation: Migrar os hashes legados no boot embrulhando o MD5 existente em PBKDF2/scrypt (verificar `md5(senha)` contra o hash embrulhado), e elevar o tamanho mínimo da senha (T-04).
+
+### [HIGH] Forgeable/unverified auth tokens and missing authorization (AP-12)
+File: utils/tokens.py:4-11, controllers/user_controller.py:105-109, routes/task_routes.py:7-33, routes/user_routes.py:7-13, routes/user_routes.py:29-31, routes/category_routes.py:7-9, routes/report_routes.py:7-13
+Description: `TokenSigner` só tem `issue`; nenhum código verifica o token do `/login`. Nenhuma rota além das três com `admin_required` checa identidade. `GET /users`, `/users/<id>`, `/tasks*` e `/reports/*` expõem e-mails e dados de todos a anônimos, e `user_id` vem do corpo da requisição.
+Impact: O login não protege nada; qualquer um lê dados de qualquer usuário e se passa por ele.
+Recommendation: Adicionar `verify` ao `TokenSigner` e um guard que aceita token de usuário assinado ou admin token em toda rota não pública; públicas: `/`, `/health`, `/login` (T-06, T-04).
+
+### [HIGH] Insecure runtime configuration (AP-11)
+File: config/settings.py:16, .env.example:6, app.py:30
+Description: `CORS_ORIGINS` tem default `'*'` e `CORS(app, origins=settings.cors_origins)` o aplica sem restrição.
+Impact: Qualquer site consegue chamar a API a partir do navegador de um usuário.
+Recommendation: Default restritivo (lista vazia/mesma origem), liberando origens só por `CORS_ORIGINS` explícito (T-01, T-15).
+
+### [HIGH] Business logic in controllers (AP-07)
+File: controllers/report_controller.py:17-62, controllers/task_controller.py:55-82, controllers/user_controller.py:86-109
+Description: `ReportController.summary` (46 linhas) calcula produtividade, taxas e montagem do relatório. `TaskController.update` (28 linhas) encadeia ifs de campos de domínio. `UserController.login` embute a regra de re-hash de senha legada (`was_legacy`/`set_password`) que pertence ao modelo.
+Impact: As regras só são testáveis via camada de controller e se espalham entre controllers e models.
+Recommendation: Mover agregações para o modelo/serviço de relatório, a regra de re-hash para `User` e a aplicação de campos para o `Task` (T-03, T-15).
+
+### [MEDIUM] Orphaned data / missing referential integrity (AP-18)
+File: models/task.py:19-20, database/connection.py:12-16, controllers/category_controller.py:41-43, models/user.py:62-67
+Description: As FKs `tasks.user_id`/`tasks.category_id` não têm `ondelete`, e `PRAGMA foreign_keys` nunca é ligado (SQLite não impõe FK). `CategoryController.delete` apaga a categoria e deixa tarefas com `category_id` pendurado. `User.delete_with_tasks` faz o cascade à mão, só para usuários.
+Impact: Tarefas apontam para categorias inexistentes, e `to_list_dict` mostra `category_name` nulo.
+Recommendation: Ligar `PRAGMA foreign_keys` por conexão e declarar `ondelete` nas FKs (SET NULL para categoria, CASCADE para usuário) (T-16).
+
+### [MEDIUM] Missing pagination on list endpoints (AP-20)
+File: utils/pagination.py:5-7, controllers/task_controller.py:22-24, controllers/task_controller.py:89-94, controllers/user_controller.py:19-23, controllers/user_controller.py:82-84, controllers/category_controller.py:12-16, controllers/report_controller.py:22, controllers/report_controller.py:27
+Description: `parse_pagination` devolve `(None, None)` sem `page`/`limit`, então todas as listagens retornam a tabela inteira, assim como `overdue()` e `users.list_all()` em `/reports/summary`.
+Impact: Memória e latência crescem sem limite com os dados.
+Recommendation: Tamanho de página padrão grande o bastante para não mudar as respostas atuais enquanto os dados estiverem abaixo do limite, com teto para `limit` (T-08).
+
+### [MEDIUM] Missing input validation (AP-15)
+File: controllers/category_controller.py:20-25, controllers/category_controller.py:34-36, controllers/user_controller.py:58-59, validators/task_validator.py:24-28, validators/task_validator.py:38-41, controllers/task_controller.py:38-39, controllers/task_controller.py:62
+Description: Categoria aceita `name`/`description`/`color` sem tipo nem tamanho (um `name` nulo no PUT vira erro 500 no commit). `PUT /users` grava `name` sem validar. `validate_priority` aceita `float` e `bool`. `normalize_tags` devolve qualquer valor não lista sem checar. `user_id`/`category_id`/`description` não têm checagem de tipo.
+Impact: Dados inválidos no banco e respostas 500 em vez de 400.
+Recommendation: Validadores de tipo/tamanho para esses campos, no estilo dos validators existentes (T-11).
+
+### [MEDIUM] Duplicated logic (AP-14)
+File: models/category.py:16-23, models/user.py:31-38, controllers/task_controller.py:110-114, controllers/category_controller.py:45-49, controllers/user_controller.py:111-115, controllers/report_controller.py:65-67, models/task.py:72, models/task.py:87
+Description: `list_all` e `count` são idênticos em `Category` e `User`. O padrão `_find` + `NotFoundError` se repete em três controllers e em `user_report`. A regra de atraso existe duas vezes: a query `overdue()` e o método `is_overdue()`.
+Impact: Uma correção entra numa cópia e a outra diverge.
+Recommendation: Subir `list_all`/`count` para `Persistable`, criar um `find_or_404` compartilhado e derivar a regra de atraso de uma única definição (T-11).
+
+### [MEDIUM] Misplaced responsibility (AP-19)
+File: utils/helpers.py:18-19, validators/user_validator.py:3
+Description: `validate_email`, uma regra de validação de domínio baseada em `EMAIL_PATTERN`, mora em `utils/helpers.py` e é importada por `user_validator`.
+Impact: A regra de validação fica fora da camada de validators e é difícil de achar.
+Recommendation: Mover para `validators/user_validator.py` (T-03).
+
+### [LOW] Magic numbers and strings (AP-22)
+File: utils/pagination.py:10, utils/tokens.py:8, utils/helpers.py:15, routes/system_routes.py:15, seed.py:24, seed.py:31, seed.py:38, seed.py:70-79
+Description: Literais `20` (limite padrão), `'login-token'` (salt), `2` (casas decimais), `'1.0'` (versão) e `100`. O seed repete `'admin'`/`'user'`/`'manager'` e os status `'pending'`/`'done'` etc., que já existem em `constants.py`.
+Impact: Regras escondidas, e mudar uma exige caçar cada cópia.
+Recommendation: Extrair constantes nomeadas e usar as de `constants.py` no seed (T-14).
+
+### [LOW] Poor naming (AP-23)
+File: seed.py:20-94, routes/category_routes.py:15-24
+Description: `u1`, `u2`, `u3`, `c1`..`c4`, `td` e `t` no seed são crípticos. O parâmetro `cat_id` destoa de `category_id` usado no resto do código.
+Impact: Leitura mais difícil e nomes inconsistentes.
+Recommendation: Nomes descritivos e `category_id` uniforme (T-14).
+
+### [LOW] Unused imports and dead code (AP-24)
+File: requirements.txt:4-6
+Description: `marshmallow`, `requests` e `python-dotenv` estão declarados, mas nenhum arquivo `.py` os importa (conferido por grep).
+Impact: Dependências falsas, superfície de ataque e instalação maiores sem uso.
+Recommendation: Remover as três linhas do manifesto (T-14).
+
+================================
+Total: 14 findings
+================================
+
+Phase 2 complete. Proceed with refactoring (Phase 3)? [y/n]

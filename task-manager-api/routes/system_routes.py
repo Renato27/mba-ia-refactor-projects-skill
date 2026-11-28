@@ -2,6 +2,8 @@ from datetime import datetime
 
 from flask import Blueprint
 
+from constants import API_VERSION
+
 
 def build_system_blueprint():
     bp = Blueprint('system', __name__)
@@ -12,6 +14,6 @@ def build_system_blueprint():
 
     @bp.route('/')
     def index():
-        return {'message': 'Task Manager API', 'version': '1.0'}
+        return {'message': 'Task Manager API', 'version': API_VERSION}
 
     return bp

@@ -1,4 +1,4 @@
-# Audit Report — ecommerce-api-legacy
+# Relatório de auditoria: ecommerce-api-legacy
 
 Saída da Fase 2 da skill `/refactor-arch` (Claude Code, modelo Sonnet), executada em `ecommerce-api-legacy/` antes de qualquer modificação. Log completo: [`logs/run-project-2-phase1-2.txt`](logs/run-project-2-phase1-2.txt).
 

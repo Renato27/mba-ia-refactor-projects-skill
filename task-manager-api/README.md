@@ -10,9 +10,17 @@ python seed.py
 python app.py
 ```
 
-A aplicação sobe em `http://localhost:5000`. O `seed.py` popula o banco SQLite (`tasks.db`) com usuários, categorias e tasks de exemplo — **rode-o antes do primeiro boot**, caso contrário os endpoints vão retornar listas vazias.
+A aplicação sobe em `http://localhost:5000`. O `seed.py` popula o banco SQLite (`tasks.db`) com usuários, categorias e tasks de exemplo. **Rode-o antes do primeiro boot**, senão os endpoints vão retornar listas vazias.
 
 ## Configuração
 
-Variáveis de ambiente (veja `.env.example`): `PORT` (padrão 5000), `HOST` (padrão 127.0.0.1), `APP_DEBUG`, `DATABASE_URL`, `CORS_ORIGINS`, `SECRET_KEY` e `ADMIN_TOKEN`.
-`PUT /users/<id>`, `DELETE /users/<id>` e `DELETE /categories/<id>` exigem o header `X-Admin-Token` igual a `ADMIN_TOKEN`; sem `ADMIN_TOKEN` configurado respondem 403.
+Variáveis de ambiente (veja `.env.example`): `PORT` (padrão 5000), `HOST` (padrão 127.0.0.1), `APP_DEBUG`, `DATABASE_URL`, `CORS_ORIGINS` (vazio por padrão, sem acesso cross-origin), `DEFAULT_PAGE_SIZE` (100), `MAX_PAGE_SIZE` (500), `SECRET_KEY`, `TOKEN_TTL_SECONDS` (86400), `ADMIN_TOKEN` e `SEED_ADMIN_PASSWORD`, `SEED_USER_PASSWORD`, `SEED_MANAGER_PASSWORD` (senhas do `seed.py`) e `APP_ENV` (padrão `development`). Fora de produção, senhas não definidas usam os logins de demonstração; com `APP_ENV=production` as três são obrigatórias e o seed é cancelado sem elas.
+
+## Autenticação
+
+Só `GET /`, `GET /health`, `POST /login` e `POST /users` são públicas. As demais rotas exigem `Authorization: Bearer <token>` (token devolvido por `POST /login`) ou o header `X-Admin-Token` igual a `ADMIN_TOKEN`, que age como administrador em todas as rotas. Sem credencial a resposta é 401; sem permissão, 403.
+
+- `PUT /users/<id>`, `DELETE /users/<id>` e `DELETE /categories/<id>` são só para administrador.
+- `GET /users/<id>`, `GET /users/<id>/tasks` e `GET /reports/user/<id>` valem para o próprio usuário ou administrador.
+- Um usuário comum só altera, apaga ou atribui tasks a si mesmo, e só um administrador cria usuários com `role` diferente de `user`.
+- Listagens aceitam `page` e `limit`; sem `limit` valem `DEFAULT_PAGE_SIZE` itens e `limit` é limitado a `MAX_PAGE_SIZE`.
