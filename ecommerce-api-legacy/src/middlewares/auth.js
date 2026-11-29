@@ -1,16 +1,16 @@
 const crypto = require('node:crypto');
 const { ForbiddenError } = require('../errors');
-const { ERROR_MESSAGES } = require('../constants');
+const { ERROR_MESSAGES, ADMIN_TOKEN_HEADER, BEARER_PATTERN } = require('../constants');
 const { verifyToken } = require('../utils/token');
 
 const safeEqual = (a, b) => a.length === b.length && crypto.timingSafeEqual(a, b);
 
-// Aceita o token de admin (X-Admin-Token) ou um Bearer assinado de usuário existente.
+// Aceita o token de admin (header de admin) ou um Bearer assinado de usuário existente.
 // Sem credencial válida: 403 (mesmo status que o admin guard original devolvia).
 function createAuth({ adminToken, secretKey, users }) {
     const expectedAdmin = Buffer.from(adminToken || '');
     const hasAdminToken = (req) => expectedAdmin.length > 0
-        && safeEqual(Buffer.from(req.get('X-Admin-Token') || ''), expectedAdmin);
+        && safeEqual(Buffer.from(req.get(ADMIN_TOKEN_HEADER) || ''), expectedAdmin);
 
     async function authenticate(req, res, next) {
         try {
@@ -18,7 +18,7 @@ function createAuth({ adminToken, secretKey, users }) {
                 req.auth = { isAdmin: true, userId: null };
                 return next();
             }
-            const bearer = /^Bearer (.+)$/.exec(req.get('Authorization') || '');
+            const bearer = BEARER_PATTERN.exec(req.get('Authorization') || '');
             const userId = bearer && verifyToken(secretKey, bearer[1]);
             if (userId && await users.exists(userId)) {
                 req.auth = { isAdmin: false, userId };

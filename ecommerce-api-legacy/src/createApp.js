@@ -1,5 +1,6 @@
 const express = require('express');
 const logger = require('./utils/logger');
+const { MS_PER_SECOND } = require('./constants');
 const UserModel = require('./models/user.model');
 const CourseModel = require('./models/course.model');
 const EnrollmentModel = require('./models/enrollment.model');
@@ -13,6 +14,7 @@ const ReportController = require('./controllers/report.controller');
 const UserController = require('./controllers/user.controller');
 const { createAuth } = require('./middlewares/auth');
 const { signToken } = require('./utils/token');
+const AttemptLimiter = require('./utils/attemptLimiter');
 const { errorHandler } = require('./middlewares/errorHandler');
 const buildRoutes = require('./routes');
 
@@ -38,6 +40,8 @@ function createApp({ config, db }) {
             runInTransaction: (work) => db.transaction(work),
             issueToken: (userId) => signToken(config.secretKey, userId, config.tokenTtlSeconds),
             logger,
+            attempts: new AttemptLimiter({ windowMs: config.loginAttempts.windowSeconds * MS_PER_SECOND }),
+            attemptLimits: { perEmail: config.loginAttempts.maxFailuresPerEmail, perIp: config.loginAttempts.maxFailuresPerIp },
         }),
         reportController: new ReportController({ reports: new ReportModel(db) }),
         userController: new UserController({ users }),

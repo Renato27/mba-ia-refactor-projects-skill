@@ -1,0 +1,58 @@
+Duas observações antes dos resultados:
+- O `list_projects` do codebase-memory foi negado neste modo (don't ask). Não consegui confirmar a indexação, então li todos os arquivos de `src/` diretamente.
+- O Bash também foi negado depois das primeiras leituras. O total de linhas abaixo é a soma das linhas que li, não um `wc -l`. Os testes em `test/` não foram lidos nem contados.
+
+```
+================================
+PHASE 1: PROJECT ANALYSIS
+================================
+Language:      Node.js / JavaScript (versão não declarada; sem engines/.nvmrc)
+Framework:     Express ^4.18.2
+Dependencies:  sqlite3 ^5.1.6 (node:crypto da stdlib para scrypt, HMAC e tokens)
+Domain:        LMS / e-commerce de cursos (User, Course, Enrollment, Payment, AuditLog)
+Architecture:  MVC em camadas (routes, controllers, services, models, validators, middlewares, config), com injeção por createApp
+Source files:  32 files analyzed (~790 lines)
+DB tables:     users, courses, enrollments, payments, audit_logs (SQLite, ':memory:' por padrão; DATABASE_PATH opcional)
+Entry point:   src/app.js (npm start / node src/app.js, porta 3000, host 127.0.0.1)
+Endpoints:     3 routes (POST /api/checkout, GET /api/admin/financial-report, DELETE /api/users/:id)
+================================
+```
+
+```
+================================
+ARCHITECTURE AUDIT REPORT
+================================
+Project: ecommerce-api-legacy
+Stack:   Node.js + Express 4.18
+Files:   32 analyzed | ~790 lines of code
+
+## Summary
+CRITICAL: 0 | HIGH: 2 | MEDIUM: 0 | LOW: 1
+Deprecated APIs: none found
+
+## Findings
+
+### [HIGH] Fake/forgeable auth tokens and missing authorization (AP-12)
+File: src/routes/checkout.routes.js:8-11, src/controllers/checkout.controller.js:17, src/services/user.service.js:12-22
+Description: A rota pública POST /api/checkout funciona como login: para um e-mail já cadastrado, `userService.identify` chama `verifyPassword` e responde 401 "Credenciais inválidas" se a senha errar, ou 200 com um token assinado se acertar. Não há limite de tentativas por e-mail ou IP. Quem tenta um e-mail desconhecido recebe 200 e cria a conta, então a diferença entre 401 e 200 também revela se o e-mail existe. O token e o custo do scrypt estão corretos; falta só o controle de abuso.
+Impact: Dá para fazer força bruta de senha de usuários existentes e enumerar e-mails sem nenhum bloqueio.
+Recommendation: Adicionar um limitador de tentativas falhas em memória (stdlib, sem nova dependência), por e-mail e por IP, com janela e máximo configuráveis em `config`. Excedido o limite, devolver 429 antes de chamar `verifyPassword` (T-06, T-04). O contrato válido não muda. O 401/200 para e-mail novo ou existente é preservado e vira nota na documentação.
+
+### [HIGH] Non-atomic multi-step writes (AP-10)
+File: src/controllers/checkout.controller.js:19-22, src/controllers/checkout.controller.js:24-28
+Description: `paymentGateway.charge(card)` (linha 19) roda antes da transação de `enroll` (linhas 33-49). Se a transação falhar depois de uma cobrança aprovada (erro de usuário, matrícula ou pagamento), o cartão foi cobrado e nada foi gravado, e não existe estorno nem registro da tentativa. O `auditLogs.record` (linhas 24-28) fica fora da transação e seu erro é só logado. O gateway atual é um stub (`startsWith('4')`), mas a ordem das operações já está errada para um gateway real.
+Impact: Com um gateway real, o cliente seria cobrado sem matrícula e sem rastro.
+Recommendation: Reordenar de acordo com T-09: gravar matrícula e pagamento como pendentes na transação, cobrar, e confirmar ou compensar (estornar) em seguida. Pelo menos registrar a cobrança aprovada com falha de gravação no log/audit. O audit log de sucesso entra na mesma transação ou o descarte do erro fica explícito. Respostas e status do contrato ficam iguais.
+
+### [LOW] Magic Numbers and Strings (AP-22)
+File: src/middlewares/auth.js:13, src/middlewares/auth.js:21, src/config/index.js:19, src/app.js:22
+Description: Literais sem nome: o header `'X-Admin-Token'` (auth.js:13), o esquema `/^Bearer (.+)$/` (auth.js:21), o ambiente `'production'` com o default `'development'` (config/index.js:19) e o nome de produto `'Frankenstein LMS'` na mensagem de boot (app.js:22).
+Impact: Mudar o nome do header, do esquema ou do ambiente exige caçar os literais.
+Recommendation: Extrair constantes nomeadas (`ADMIN_TOKEN_HEADER`, `BEARER_PATTERN`, `PRODUCTION_ENV`) para `src/constants.js` (T-14).
+
+================================
+Total: 3 findings
+================================
+```
+
+Phase 2 complete. Proceed with refactoring (Phase 3)? [y/n]

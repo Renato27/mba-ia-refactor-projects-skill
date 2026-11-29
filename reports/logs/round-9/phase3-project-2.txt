@@ -1,0 +1,58 @@
+Os três findings foram resolvidos e nada foi commitado. O `npm test` passa (12 de 12) e o smoke contra o app real ficou idêntico ao baseline.
+
+Duas ressalvas sobre a validação:
+- O smoke tem 25 chamadas e roda só com `X-Admin-Token` válido, anônimo ou com token errado, e Bearer de usuário. Não rodei o mesmo script uma vez por tipo de credencial.
+- A migração de hash MD5 legado não existe no código deste projeto: não achei `md5` nem `legacy` no `src/` ou nos `.md`. Não toquei em nada disso.
+
+```
+================================
+PHASE 3: REFACTORING COMPLETE
+================================
+## New Project Structure
+ecommerce-api-legacy/
+├── src/
+│   ├── app.js                  # entry point (npm start / node src/app.js)
+│   ├── createApp.js            # composition root; agora injeta AttemptLimiter e limites
+│   ├── config/index.js         # env; novo bloco loginAttempts
+│   ├── constants.js            # + ADMIN_TOKEN_HEADER, BEARER_PATTERN, PRODUCTION_ENV, DEVELOPMENT_ENV, APP_NAME, 429
+│   ├── errors.js               # + TooManyRequestsError
+│   ├── controllers/            # checkout.controller.js reescrito (limite, estorno, audit na transação)
+│   ├── middlewares/            # auth.js usa as constantes
+│   ├── models/                 # auditLog.model.js aceita handle de transação
+│   ├── routes/                 # checkout.routes.js repassa req.ip
+│   ├── services/               # paymentGateway.service.js + refund
+│   ├── utils/attemptLimiter.js # NOVO: contador de falhas em memória (stdlib)
+│   └── (database, validators, demais models: sem mudança)
+├── test/                       # checkout.test.js ampliado; attemptLimiter.test.js NOVO
+├── .env.example                # + LOGIN_MAX_FAILURES_PER_EMAIL, LOGIN_MAX_FAILURES_PER_IP, LOGIN_WINDOW_SECONDS
+└── README.md                   # documenta limite de tentativas e estorno
+
+## Findings Resolved
+- Fake/forgeable auth tokens and missing authorization (AP-12) → `AttemptLimiter` em memória, com falhas contadas por e-mail (5) e por IP (20) em janela de 900 s, todos configuráveis por env. Passado o limite, o checkout devolve 429 antes de verificar a senha. Só `UnauthorizedError` conta, então requisição válida nunca é limitada (T-06, T-04).
+- Non-atomic multi-step writes (AP-10) → o audit log entrou na mesma transação de usuário, matrícula e pagamento. Qualquer falha depois da cobrança aprovada chama `paymentGateway.refund` e não grava nada (T-09). A cobrança continua fora da transação para não segurar a conexão única durante o gateway.
+- Magic Numbers and Strings (AP-22) → o header do admin, o padrão Bearer, os nomes de ambiente e o nome do app viraram constantes em `constants.js` (T-14).
+
+Pendências, não resolvidas por falta de informação ou por serem limite de projeto:
+- A enumeração de e-mail (401 para senha errada, 200 para e-mail novo) continua. Mudar isso quebraria o contrato original. Ficou documentado no README.
+- O limitador vale por instância. Com várias instâncias precisa de um store compartilhado, e isso exigiria dependência nova. Está marcado com `shortcut:` no código.
+- O gateway é simulado, então `refund` só registra no log. Não há estorno real.
+
+## Intentional Behavior Changes
+- POST /api/checkout: depois de 5 senhas erradas para o mesmo e-mail (ou 20 por IP) dentro de 15 min, responde 429 "Too Many Requests", inclusive com a senha certa, até a janela expirar. Antes: 401 sem limite. Justificativa: força bruta de senha.
+- Efeito colateral aceito: quem digita 5 senhas erradas para o e-mail de outra pessoa bloqueia o checkout daquele e-mail por 15 min.
+- Se a gravação do audit log falhar, o checkout agora falha com 500 "Erro Pagamento" e estorna. Antes o erro só era logado e o checkout concluía. Justificativa: integridade de dados.
+- Requisições válidas, anônimas e autenticadas (X-Admin-Token ou Bearer): nenhuma mudança de status ou corpo.
+
+## Validation
+  ✓ Application boots without errors (node src/app.js direto, porta livre, log sem Error/Deprecation/Unhandled; npm test 12/12)
+  ✓ All endpoints respond (25/25 match baseline status codes, baseline = HEAD)
+  ✓ Response bodies match baseline except intentional changes (diff idêntico, token normalizado; as mudanças acima só aparecem acima do limite de falhas, que o smoke não atinge)
+  ✓ Zero catalog anti-patterns remaining (re-scan sem hits; leftovers aceitos acima)
+  ✓ Concorrência: 20 checkouts simultâneos de usuários novos contra o app real → 20×200, 20 alunos e receita 9940 no relatório (20×497)
+  ✓ Limite ao vivo: 7 senhas erradas → 401×5 e 429×2; senha certa durante o bloqueio → 429; outro e-mail válido → 200
+================================
+```
+
+Não mexi no `task-manager-api`. O `git status` do repositório mostra arquivos modificados lá (`settings.py`, `constants.py` e outros) que não são desta execução. Parece outra sessão em andamento, então confira antes de commitar.
+
+O `list_projects` do codebase-memory continuou negado, então não usei o grafo.

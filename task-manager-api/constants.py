@@ -66,6 +66,7 @@ ADMIN_TOKEN_HEADER = 'X-Admin-Token'
 AUTHORIZATION_HEADER = 'Authorization'
 PRODUCTION_ENV = 'production'
 DEFAULT_PORT = 5000
+MAX_PORT = 65535
 DEFAULT_APP_ENV = 'development'
 DEFAULT_HOST = '127.0.0.1'
 DEFAULT_DATABASE_URL = 'sqlite:///tasks.db'

@@ -1,0 +1,56 @@
+Não consegui rodar `list_projects` do codebase-memory: a chamada foi negada no modo "don't ask". Ela só precisava confirmar a indexação, que o hook de sessão já tinha reportado. O grafo não foi usado nesta auditoria. Li cada arquivo-fonte inteiro e conferi os sinais do catálogo com Grep. Bash também foi negado em algumas chamadas, então a contagem de linhas veio do `git ls-files` da primeira chamada, que funcionou.
+
+```
+================================
+PHASE 1: PROJECT ANALYSIS
+================================
+Language:      Python (versão não declarada; .venv local usa 3.14)
+Framework:     Flask 3.0.0
+Dependencies:  flask-sqlalchemy 3.1.1, flask-cors 4.0.0 (transitivas: SQLAlchemy, Werkzeug, itsdangerous)
+Domain:        Gerenciador de tarefas (Task, User, Category, relatórios)
+Architecture:  MVC em camadas (config, database, models, validators, controllers, routes, middlewares, errors), com controllers e models recebidos por injeção em create_app
+Source files:  37 files analyzed (~1561 lines)
+DB tables:     tasks, users, categories (SQLite, sqlite:///tasks.db, criado no boot via create_all)
+Entry point:   app.py (`python app.py`; seed separado: `python seed.py`)
+Endpoints:     22 routes
+  GET /, GET /health,
+  POST /login,
+  GET /users, POST /users, GET /users/<id>, PUT /users/<id>, DELETE /users/<id>, GET /users/<id>/tasks,
+  GET /tasks, POST /tasks, GET /tasks/<id>, PUT /tasks/<id>, DELETE /tasks/<id>, GET /tasks/search, GET /tasks/stats,
+  GET /categories, POST /categories, PUT /categories/<id>, DELETE /categories/<id>,
+  GET /reports/summary, GET /reports/user/<id>
+================================
+```
+
+```
+================================
+ARCHITECTURE AUDIT REPORT
+================================
+Project: task-manager-api
+Stack:   Python + Flask 3.0.0
+Files:   37 analyzed | ~1561 lines of code
+
+## Summary
+CRITICAL: 0 | HIGH: 0 | MEDIUM: 2 | LOW: 0
+Deprecated APIs: none found
+
+## Findings
+
+### [MEDIUM] Missing Input Validation (AP-15)
+File: config/settings.py:16, config/settings.py:23-26
+Description: PORT, DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE e TOKEN_TTL_SECONDS são lidos com `int(env.get(...))` sem checar faixa ou formato. Valor não numérico derruba o boot com ValueError cru. DEFAULT_PAGE_SIZE=0 (ou negativo) faz `Paginator.parse` (utils/pagination.py:15-19) rejeitar toda listagem sem `limit` com 400 "Parâmetros de paginação inválidos". DEFAULT_PAGE_SIZE maior que MAX_PAGE_SIZE é aceito e cortado em silêncio. TOKEN_TTL_SECONDS não positivo invalida todo token emitido.
+Impact: Uma variável de ambiente mal configurada derruba ou desativa listagens e logins, e a mensagem enviada ao cliente não indica a causa.
+Recommendation: Validar a configuração em Settings (inteiros positivos, DEFAULT_PAGE_SIZE <= MAX_PAGE_SIZE, PORT no intervalo de portas) e falhar no boot com mensagem clara, no mesmo padrão de `_require_real_secrets` (T-11, T-01).
+
+### [MEDIUM] Duplicated Logic (AP-14)
+File: controllers/task_controller.py:29, models/task.py:38-43
+Description: A regra "usuário comum vê só as próprias tasks e as sem dono" existe em duas formas. `Task.visible_to` a expressa em SQL (`user_id == viewer_id OR user_id IS NULL`). `TaskController.get` a repete em Python (`not actor.can_view_all and task.user_id not in (None, actor.id)`).
+Impact: Uma mudança na regra de visibilidade feita em apenas uma das cópias deixa a listagem, a busca e as estatísticas divergirem do detalhe (`GET /tasks/<id>`), com risco de vazamento ou de 403 indevido.
+Recommendation: Manter a regra em um único ponto do model (ex.: `Task.is_visible_to(viewer_id)` usado por `get`, junto de `visible_to` para queries) e fazer o controller só chamar esse método (T-11, T-03).
+
+================================
+Total: 2 findings
+================================
+```
+
+Phase 2 complete. Proceed with refactoring (Phase 3)? [y/n]

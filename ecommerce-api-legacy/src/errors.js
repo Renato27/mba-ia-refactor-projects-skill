@@ -23,4 +23,8 @@ class NotFoundError extends AppError {
     constructor(message) { super(message, HTTP_STATUS.NOT_FOUND); }
 }
 
-module.exports = { AppError, ValidationError, UnauthorizedError, ForbiddenError, NotFoundError };
+class TooManyRequestsError extends AppError {
+    constructor(message) { super(message, HTTP_STATUS.TOO_MANY_REQUESTS); }
+}
+
+module.exports = { AppError, ValidationError, UnauthorizedError, ForbiddenError, NotFoundError, TooManyRequestsError };

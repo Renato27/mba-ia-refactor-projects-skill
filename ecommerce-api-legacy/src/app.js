@@ -3,6 +3,7 @@ const { Database, initSchema } = require('./database');
 const { seedDemoData } = require('./database/seed');
 const createApp = require('./createApp');
 const logger = require('./utils/logger');
+const { APP_NAME } = require('./constants');
 
 async function main() {
     const config = loadConfig();
@@ -19,7 +20,7 @@ async function main() {
     if (config.secretKeyGenerated) logger.warn('SECRET_KEY não definida: tokens de usuário valem só até reiniciar');
 
     createApp({ config, db }).listen(config.port, config.host, () => {
-        logger.info(`Frankenstein LMS rodando na porta ${config.port}...`);
+        logger.info(`${APP_NAME} rodando na porta ${config.port}...`);
     });
 }
 

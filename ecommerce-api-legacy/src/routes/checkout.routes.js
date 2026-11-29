@@ -6,7 +6,7 @@ const { parseCheckoutInput } = require('../validators/checkout.validator');
 function checkoutRoutes({ checkoutController }) {
     const router = Router();
     router.post('/', asyncHandler(async (req, res) => {
-        const result = await checkoutController.checkout(parseCheckoutInput(req.body));
+        const result = await checkoutController.checkout({ ...parseCheckoutInput(req.body), clientIp: req.ip });
         res.status(HTTP_STATUS.OK).json(result);
     }));
     return router;

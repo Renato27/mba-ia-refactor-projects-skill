@@ -26,7 +26,7 @@ class TaskController:
 
     def get(self, task_id, actor):
         task = self.task_model.find_or_raise(task_id)
-        if not actor.can_view_all and task.user_id not in (None, actor.id):
+        if not task.is_visible_to(self._viewer_id(actor)):
             raise ForbiddenError(TASK_FORBIDDEN_MESSAGE)
         return task.to_dict(with_overdue=True)
 

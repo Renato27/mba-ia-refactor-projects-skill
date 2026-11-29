@@ -1,0 +1,14 @@
+200 POST /api/checkout
+{"msg":"Sucesso","enrollment_id":2,"token":"2.1795959854.ce47cc67fbd79b08039cee8f586566253594aa355cf424e7e771d3de4d1781a9"}
+400 POST /api/checkout
+Pagamento recusado
+400 POST /api/checkout
+Bad Request
+404 POST /api/checkout
+Curso não encontrado
+403 GET /api/admin/financial-report
+Forbidden
+403 DELETE /api/users/1
+Forbidden
+403 GET /api/admin/financial-report
+Forbidden

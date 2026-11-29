@@ -42,6 +42,10 @@ class Task(Persistable, db.Model):
             return stmt
         return stmt.where(db.or_(cls.user_id == viewer_id, cls.user_id.is_(None)))
 
+    def is_visible_to(self, viewer_id):
+        """Python form of `visible_to` for one loaded task (viewer_id None: no limit)."""
+        return viewer_id is None or self.user_id in (None, viewer_id)
+
     @classmethod
     def count_visible_to(cls, viewer_id):
         return db.session.scalar(cls.visible_to(select(func.count()).select_from(cls), viewer_id))

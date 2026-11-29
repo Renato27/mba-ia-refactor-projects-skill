@@ -22,3 +22,7 @@ Autenticação: `GET /api/admin/financial-report` exige o header `X-Admin-Token`
 As senhas demo (`SEED_USER_PASSWORD=123`, `NEW_USER_DEFAULT_PASSWORD=123456`) só valem fora de produção (`APP_ENV`/`NODE_ENV` diferente de `production`). Em produção sem `SEED_USER_PASSWORD` o usuário demo não é criado, e contas registradas sem senha recebem uma senha aleatória.
 
 O relatório pagina cursos com `limit`/`offset` (padrão 100, máximo 500) e os alunos de cada curso com `students_limit`/`students_offset` (padrão 1000, máximo 5000).
+
+Limite de tentativas: no `POST /api/checkout`, senhas erradas de um e-mail já cadastrado contam como falha por e-mail (`LOGIN_MAX_FAILURES_PER_EMAIL`, padrão 5) e por IP (`LOGIN_MAX_FAILURES_PER_IP`, padrão 20) dentro de `LOGIN_WINDOW_SECONDS` (padrão 900). Passado o limite, a resposta é 429 até a janela expirar. Só falhas contam, então requisições válidas não são afetadas. O contador fica em memória, por instância. A resposta 401 para senha errada e 200 para e-mail novo continua revelando se o e-mail existe (contrato original).
+
+Se a gravação falha depois de uma cobrança aprovada, a cobrança é estornada (`paymentGateway.refund`; o gateway é simulado e só registra).
