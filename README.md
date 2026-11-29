@@ -158,10 +158,13 @@ Depois rodei a skill de novo sobre o código já refatorado, para ver o que tinh
 | 4ª (`reports/logs/final-audit/closing-*`) | 5 | 2 | 5 | detalhes: seed sem transação, e-mail sem `UNIQUE`, limites de inteiro |
 | 5ª (`reports/logs/round-5/`) | 6 | 2 | 3 | `SECRET_KEY` obrigatória em produção, `.env.example` sem token de exemplo, seed criando a própria app |
 | 6ª (`reports/logs/round-6/`) | 5 | 1 | 6 | parâmetros de SQL (com hash de senha) no log de erro, debug bloqueado em produção, validações menores |
+| 7ª (`reports/logs/round-7/`) | 0 | 3 | 5 | id de usuário reaproveitável no token e seed não idempotente (P2), leitura sem checagem de dono (P3) |
+| 8ª (`reports/logs/round-8/`) | não rodou (já zerado) | 2 | 3 | hash de senha calculado com a transação aberta (P2), duplicação e constantes (P3) |
+| 9ª (`reports/logs/round-9/`) | não rodou | 3 | 2 | checkout sem limite de tentativas de senha e cobrança fora da transação (P2), validação e duplicação (P3) |
 
-A partir da 3ª rodada não houve mais CRITICAL, e todos os findings de todas as rodadas foram corrigidos. Parei na 6ª porque cada nova auditoria passou a apontar detalhes cada vez menores, e não problemas que tinham ficado para trás. O estado validado no fim está em `reports/logs/round-6/` (smoke com token admin e anônimo, concorrência do P2 e re-scan).
+A partir da 3ª rodada não houve mais CRITICAL, e todos os findings de todas as rodadas foram corrigidos. Parei na 9ª porque cada nova auditoria passou a apontar detalhes cada vez menores, e não problemas que tinham ficado para trás. O estado validado no fim está em `reports/logs/round-9/` (smoke com token admin e anônimo, concorrência do P2 e re-scan), além do `npm test` do ecommerce-api-legacy com 12 de 12 testes passando.
 
-Meu re-scan final (`validation/catalog_scan.sh`, saída em `reports/logs/final-audit/catalog-scan.txt`) procura os sinais principais do catálogo e não acha nada no P1 nem no P2. No P3 sobra um `hashlib.md5`, em `models/user.py`, que eu mantive de propósito. Os usuários de bancos antigos tinham hash MD5; no boot esse hash é embrulhado num hash werkzeug com salt (`md5+scrypt:...`). No login, o MD5 da senha digitada é conferido contra esse hash forte e a senha é regravada no formato novo. Tirar o MD5 impediria esses usuários de entrar.
+Meu re-scan final (`validation/catalog_scan.sh`, saída em `reports/logs/final-audit/catalog-scan.txt`) procura os sinais principais do catálogo e no P1 não acha nada; no P2 só aparecem 3 funções auxiliares em `test/*.test.js` que montam `SELECT COUNT(*)` com nomes de tabela fixos do próprio teste, sem dado de requisição. No P3 sobra um `hashlib.md5`, em `models/user.py`, que eu mantive de propósito. Os usuários de bancos antigos tinham hash MD5; no boot esse hash é embrulhado num hash werkzeug com salt (`md5+scrypt:...`). No login, o MD5 da senha digitada é conferido contra esse hash forte e a senha é regravada no formato novo. Tirar o MD5 impediria esses usuários de entrar.
 
 Os relatórios de todas as rodadas estão em `reports/audit-project-N.md`: primeiro a auditoria do código original, depois as seguintes.
 
@@ -177,6 +180,9 @@ O PROMPT pede que os endpoints originais continuem respondendo e também que os 
 | Entradas inválidas que antes passavam ou davam 500 agora dão 400, 404 ou 409 | P1, P2, P3 | Validação ausente (AP-15). Exemplos: quantidade negativa, preço em texto, e-mail duplicado. |
 | `/health` do P1 mostra o ambiente real (`development` por padrão) em vez do `"producao"` fixo | P1 | O valor fixo não correspondia à configuração. |
 | `DELETE` de usuário apaga matrícula e pagamento em cascata, e produto com pedido é desativado em vez de sumir | P1, P2 | Dados órfãos (AP-18). |
+| Checkout responde 429 depois de 5 senhas erradas para o mesmo e-mail (ou 20 por IP) em 15 minutos | P2 | Sem limite, o checkout permitia força bruta de senha (AP-12). |
+
+Ficaram abertos de propósito no P2, por limite de projeto: a diferença entre 401 e 200 no checkout ainda revela se um e-mail existe (mudar isso quebraria o contrato do checkout); o limitador de tentativas vale por processo (um armazenamento compartilhado exigiria dependência nova); o estorno só é registrado em log porque o gateway de pagamento é simulado.
 
 Decisões tomadas por mim como dono do projeto, depois de revisar os relatórios:
 - Manter a autenticação nas rotas protegidas. Os endpoints originais continuam respondendo igual para quem envia credencial, e as falhas CRITICAL/HIGH ficam corrigidas.
@@ -248,14 +254,14 @@ O `NotificationService` do P3 foi removido: ninguém o usava e ele guardava a se
 | Tratamento de erro central | sim | sim | sim |
 | Entry point claro | `app.py` | `src/app.js` | `app.py` |
 | Sobe sem erro | sim | sim | sim, sem DeprecationWarning |
-| Endpoints originais respondem | 24/24 com o mesmo status do original | 7/7 com o mesmo status do original, e 20 checkouts simultâneos sem inconsistência | 26/26 com o mesmo status do original |
+| Endpoints originais respondem | 24/24 com o mesmo status do original (com token admin) | 7/7 com o mesmo status do original, 20 checkouts simultâneos consistentes, npm test 12/12 | 26/26 com o mesmo status do original |
 
 ### Logs
 
 Usei os mesmos scripts de smoke (`validation/smoke_pN.sh`) no código original e no refatorado, subindo cada app pelo comando documentado. Ficam em `reports/logs/`:
 
 - `baseline-project-N.txt`: app original;
-- `after-project-N*.txt`, `iteration-2/` e `final-audit/after-project-N-admin.txt` / `-anon.txt`: app refatorada, com token admin e sem credencial (o estado final está em `round-6/`);
+- `after-project-N*.txt`, `iteration-2/` e `final-audit/after-project-N-admin.txt` / `-anon.txt`: app refatorada, com token admin e sem credencial (o estado final está em `round-9/`);
 - `final-audit/concurrency-project-2.txt`: relatório depois de 20 checkouts simultâneos no P2;
 - `run-project-N-phase1-2.txt`, `run-project-N-phase3.txt` e `iteration-2/`: saída completa da skill.
 

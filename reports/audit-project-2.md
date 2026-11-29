@@ -351,3 +351,114 @@ Recommendation: Remover `production,` do objeto retornado e manter só a variáv
 Total: 1 findings
 ================================
 ```
+
+### 7ª rodada
+
+```
+================================
+ARCHITECTURE AUDIT REPORT
+================================
+Project: ecommerce-api-legacy
+Stack:   Node.js + Express 4.18
+Files:   32 analyzed | ~769 lines of code
+
+## Summary
+CRITICAL: 0 | HIGH: 2 | MEDIUM: 1 | LOW: 0
+Deprecated APIs: none found
+
+## Findings
+
+### [HIGH] Fake/forgeable auth tokens and missing authorization (AP-12)
+File: src/database/index.js:59, src/middlewares/auth.js:22-23, src/utils/token.js:7-10
+Description: O token assinado carrega só `<userId>.<exp>.<hmac>`, e `authenticate` aceita o token se `users.exists(userId)` for verdadeiro. A tabela `users` é criada com `id INTEGER PRIMARY KEY` sem `AUTOINCREMENT`, então o SQLite pode reaproveitar o id do maior rowid depois de um DELETE.
+Impact: Se o último usuário (id N) é apagado em `DELETE /api/users/:id` e um novo cadastro recebe o id N, o token antigo do usuário apagado passa a autenticar como o novo usuário até expirar (`tokenTtlSeconds`, 3600 s por padrão). Ele consegue apagar a conta alheia (`requireSelfOrAdmin`). O reaproveitamento de rowid segue a documentação do SQLite sobre AUTOINCREMENT, que não reconsultei nesta sessão. Phase 3 deve cobri-lo com um teste contra o SQLite real.
+Recommendation: Impedir o reuso de id (`INTEGER PRIMARY KEY AUTOINCREMENT`) e/ou amarrar o token a um atributo imutável do usuário, como parte do hash da senha ou uma versão de sessão, verificado em `authenticate` (T-06, T-04).
+
+### [HIGH] Non-atomic multi-step writes (AP-10)
+File: src/database/index.js:57-73, src/database/seed.js:10-25, src/config/index.js:25, src/app.js:9-11, src/app.js:26-29
+Description: `initSchema` usa `CREATE TABLE` sem `IF NOT EXISTS`, e `seedDemoData` faz de 3 a 5 `INSERT` (cursos, usuário, matrícula, pagamento) sem transação nem checagem de existência. `DATABASE_PATH` aceita um arquivo, mas só `:memory:` funciona: no segundo boot com um arquivo, `CREATE TABLE users` falha (tabela já existe) e `main().catch` encerra o processo com código 1. A falha no meio do seed deixa dados parciais, como curso sem usuário demo ou matrícula sem pagamento. A conclusão vem da leitura do código; não executei o app, pois a fase é somente leitura.
+Impact: Persistir o banco em arquivo torna a aplicação impossível de reiniciar, e uma falha parcial no boot deixa o seed incompleto.
+Recommendation: Criar o schema com `CREATE TABLE IF NOT EXISTS`, rodar o seed dentro de `db.transaction` e torná-lo idempotente (só semear quando `courses`/`users` estiverem vazios ou por `INSERT OR IGNORE`), preservando o auto-create e o seed no boot (T-09).
+
+### [MEDIUM] Broad exception handling / swallowed errors (AP-16)
+File: src/database/index.js:45-52
+Description: No `catch` de `transaction`, `await tx.run('ROLLBACK')` roda antes de `throw err`. Se o `ROLLBACK` falhar, por exemplo quando o SQLite já desfez a transação sozinho após um erro grave (a documentação do `ROLLBACK` no SQLite não foi reconsultada), o erro do `ROLLBACK` substitui o `err` original.
+Impact: A causa raiz some. O controller e o logger registram "cannot rollback" no lugar da falha real, e o diagnóstico fica enganoso.
+Recommendation: Envolver o `ROLLBACK` em try/catch próprio, registrar a falha dele e relançar sempre o erro original (T-07).
+
+================================
+Total: 3 findings
+================================
+```
+
+### 8ª rodada
+
+```
+================================
+ARCHITECTURE AUDIT REPORT
+================================
+Project: ecommerce-api-legacy
+Stack:   Node.js + Express ^4.18.2
+Files:   33 analyzed | ~842 lines of code
+
+## Summary
+CRITICAL: 0 | HIGH: 1 | MEDIUM: 0 | LOW: 1
+Deprecated APIs: none found
+
+## Findings
+
+### [HIGH] Non-atomic multi-step writes / callback pyramid (AP-10)
+File: src/services/user.service.js:25-28, src/controllers/checkout.controller.js:36-38, src/database/index.js:38-39
+Description: O cadastro do usuário novo roda dentro de runInTransaction: UserService.register chama hashPassword (scrypt, CPU) na linha 28 enquanto a transação está aberta. Database.transaction segura o mutex da conexão única (#exclusive) até o COMMIT, então nenhuma outra requisição acessa o banco durante o hash. O seed já evita isso (database/seed.js:12 calcula o hash antes de abrir a transação), mas o checkout não.
+Impact: Cada checkout com e-mail novo bloqueia todo o acesso ao banco pelo tempo do scrypt. Um chamador anônimo, com cartão iniciado em 4 (aprovado) e e-mails distintos, consegue degradar a API inteira.
+Recommendation: Calcular o hash antes de abrir a transação, só quando o e-mail ainda não existe, e deixar dentro da transação apenas as escritas e a releitura anti-corrida (T-09).
+
+### [LOW] Magic Numbers (AP-22)
+File: src/validators/checkout.validator.js:9
+Description: CARD_PATTERN usa os limites literais {4,19} para o tamanho do cartão, enquanto os outros limites do arquivo (MAX_NAME_LENGTH, MAX_EMAIL_LENGTH, MAX_PASSWORD_LENGTH) são constantes nomeadas.
+Impact: A regra de tamanho fica escondida na regex e foge do padrão do arquivo.
+Recommendation: Extrair MIN_CARD_DIGITS e MAX_CARD_DIGITS e montar a regex com eles (T-14).
+
+================================
+Total: 2 findings
+================================
+```
+
+### 9ª rodada
+
+```
+================================
+ARCHITECTURE AUDIT REPORT
+================================
+Project: ecommerce-api-legacy
+Stack:   Node.js + Express 4.18
+Files:   32 analyzed | ~790 lines of code
+
+## Summary
+CRITICAL: 0 | HIGH: 2 | MEDIUM: 0 | LOW: 1
+Deprecated APIs: none found
+
+## Findings
+
+### [HIGH] Fake/forgeable auth tokens and missing authorization (AP-12)
+File: src/routes/checkout.routes.js:8-11, src/controllers/checkout.controller.js:17, src/services/user.service.js:12-22
+Description: A rota pública POST /api/checkout funciona como login: para um e-mail já cadastrado, `userService.identify` chama `verifyPassword` e responde 401 "Credenciais inválidas" se a senha errar, ou 200 com um token assinado se acertar. Não há limite de tentativas por e-mail ou IP. Quem tenta um e-mail desconhecido recebe 200 e cria a conta, então a diferença entre 401 e 200 também revela se o e-mail existe. O token e o custo do scrypt estão corretos; falta só o controle de abuso.
+Impact: Dá para fazer força bruta de senha de usuários existentes e enumerar e-mails sem nenhum bloqueio.
+Recommendation: Adicionar um limitador de tentativas falhas em memória (stdlib, sem nova dependência), por e-mail e por IP, com janela e máximo configuráveis em `config`. Excedido o limite, devolver 429 antes de chamar `verifyPassword` (T-06, T-04). O contrato válido não muda. O 401/200 para e-mail novo ou existente é preservado e vira nota na documentação.
+
+### [HIGH] Non-atomic multi-step writes (AP-10)
+File: src/controllers/checkout.controller.js:19-22, src/controllers/checkout.controller.js:24-28
+Description: `paymentGateway.charge(card)` (linha 19) roda antes da transação de `enroll` (linhas 33-49). Se a transação falhar depois de uma cobrança aprovada (erro de usuário, matrícula ou pagamento), o cartão foi cobrado e nada foi gravado, e não existe estorno nem registro da tentativa. O `auditLogs.record` (linhas 24-28) fica fora da transação e seu erro é só logado. O gateway atual é um stub (`startsWith('4')`), mas a ordem das operações já está errada para um gateway real.
+Impact: Com um gateway real, o cliente seria cobrado sem matrícula e sem rastro.
+Recommendation: Reordenar de acordo com T-09: gravar matrícula e pagamento como pendentes na transação, cobrar, e confirmar ou compensar (estornar) em seguida. Pelo menos registrar a cobrança aprovada com falha de gravação no log/audit. O audit log de sucesso entra na mesma transação ou o descarte do erro fica explícito. Respostas e status do contrato ficam iguais.
+
+### [LOW] Magic Numbers and Strings (AP-22)
+File: src/middlewares/auth.js:13, src/middlewares/auth.js:21, src/config/index.js:19, src/app.js:22
+Description: Literais sem nome: o header `'X-Admin-Token'` (auth.js:13), o esquema `/^Bearer (.+)$/` (auth.js:21), o ambiente `'production'` com o default `'development'` (config/index.js:19) e o nome de produto `'Frankenstein LMS'` na mensagem de boot (app.js:22).
+Impact: Mudar o nome do header, do esquema ou do ambiente exige caçar os literais.
+Recommendation: Extrair constantes nomeadas (`ADMIN_TOKEN_HEADER`, `BEARER_PATTERN`, `PRODUCTION_ENV`) para `src/constants.js` (T-14).
+
+================================
+Total: 3 findings
+================================
+```

@@ -453,3 +453,126 @@ Recommendation: Extrair PAGINATION_INVALID_MESSAGE e constantes de prioridade/HT
 Total: 6 findings
 ================================
 ```
+
+### 7ª rodada
+
+```
+================================
+ARCHITECTURE AUDIT REPORT
+================================
+Project: task-manager-api
+Stack:   Python + Flask 3.0.0
+Files:   37 analyzed | ~1495 lines of code
+
+## Summary
+CRITICAL: 0 | HIGH: 1 | MEDIUM: 3 | LOW: 1
+Deprecated APIs: none found
+
+## Findings
+
+### [HIGH] Fake/forgeable auth tokens and missing authorization (AP-12)
+File: routes/task_routes.py:10-18, routes/task_routes.py:35-43, routes/user_routes.py:10-13, routes/category_routes.py:9-12, routes/report_routes.py:9-12, controllers/task_controller.py:117-125
+Description: O token é assinado e a autenticação funciona, mas falta autorização por objeto nas leituras. GET /tasks, /tasks/<id>, /tasks/search, /tasks/stats, /users (nome, e-mail e role de todos), /categories e /reports/summary usam só `auth.required`, então qualquer usuário comum lê dados de todos. As escritas checam dono (`_authorize_owner`), as leituras não. Além disso, `_authorize_assignee` aceita `user_id` nulo para usuário comum, mas `_authorize_owner` exige `task.user_id == actor.id`. Quem cria uma task sem `user_id` não consegue mais alterá-la nem apagá-la.
+Impact: Vazamento horizontal de dados (e-mails e tasks de outros usuários) e regra inconsistente de posse, com tasks órfãs que só o admin mexe.
+Recommendation: Restringir listagens de usuários e relatórios globais ao admin e filtrar tasks pelo dono para usuário comum, ou atribuir a task ao criador quando `user_id` vier vazio (T-06, T-04). Isso muda respostas para chamadores autenticados não-admin, fora do contrato. Exige decisão sua antes de aplicar; sem ela fica como ✗.
+
+### [MEDIUM] Missing input validation (AP-15)
+File: validators/common.py:28-30, validators/task_validator.py:10-17, validators/user_validator.py:7-10, validators/user_validator.py:25-28, constants.py:30
+Description: `validate_name` e `validate_title` aceitam texto só com espaços (`'   '` passa em `allow_empty=False` e em `TITLE_MIN_LENGTH`). `EMAIL_PATTERN` (`^[a-zA-Z0-9+_.-]+@[a-zA-Z0-9.-]+$`) aceita `a@.`. `validate_active` usa `active not in (True, False)`, então `1`, `0` e `1.0` passam como booleano.
+Impact: Nomes e títulos em branco, e-mails malformados e tipos errados gravados no banco.
+Recommendation: Aplicar `strip()` na checagem de vazio, exigir domínio com ponto no padrão de e-mail e rejeitar não-bool em `active`, retornando 400 e listando em Intentional Behavior Changes (T-11).
+
+### [MEDIUM] Misplaced responsibility (AP-19)
+File: controllers/task_controller.py:78, controllers/report_controller.py:55-60, models/task.py:125-133
+Description: Regras que pertencem aos dados estão no controller. `task.updated_at = utcnow()` é feito à mão em `TaskController.update`. O cálculo `days_overdue` (`(now - task.due_date).days`) está em `ReportController._overdue`, longe de `Task.is_overdue`, onde fica a regra de atraso.
+Impact: Quem atualiza uma task por outro caminho não atualiza `updated_at`, e a noção de atraso fica espalhada em dois módulos.
+Recommendation: Mover o `updated_at` para a coluna (`onupdate=utcnow`) ou para um método do model, e criar `Task.days_overdue(now)` ao lado de `is_overdue` (T-03).
+
+### [MEDIUM] Duplicated logic (AP-14)
+File: controllers/user_controller.py:23-24, controllers/category_controller.py:16-17, controllers/user_controller.py:46-49, controllers/user_controller.py:66-71
+Description: O mesmo merge `{**x.to_dict(), 'task_count': counts.get(x.id, 0)}` aparece em `UserController.list` e `CategoryController.list`. A checagem de e-mail (validar formato, buscar por e-mail, lançar `ConflictError(EMAIL_TAKEN_MESSAGE)`) aparece em `create` e em `update`, com condições levemente diferentes.
+Impact: Uma correção numa cópia deixa a outra com o comportamento antigo.
+Recommendation: Extrair um helper de serialização com contagem e um método único (por exemplo `ensure_email_available(email, except_id=None)`) usado por `create` e `update` (T-11).
+
+### [LOW] Magic numbers and strings (AP-22)
+File: constants.py:1-3, constants.py:14, constants.py:31, constants.py:52, middlewares/auth.py:26, controllers/report_controller.py:65-66
+Description: Os mesmos valores são escritos mais de uma vez. `'pending'`, `'done'` e `'cancelled'` estão literais em `DEFAULT_STATUS` e `CLOSED_STATUSES` e de novo em `TASK_STATUSES`. As prioridades 1-4 estão em `PRIORITY_LABELS` e em `PRIORITY_CRITICAL...PRIORITY_LOW`. O header `'Authorization'` é literal em `auth.py:26`, enquanto `X-Admin-Token` tem constante. As chaves `tasks_created_last_7_days` e `tasks_completed_last_7_days` fixam o `7` que também existe como `RECENT_ACTIVITY_DAYS`.
+Impact: Mudar uma regra exige achar todas as cópias, e as chaves do relatório podem passar a mentir se `RECENT_ACTIVITY_DAYS` mudar.
+Recommendation: Derivar `DEFAULT_STATUS` e `CLOSED_STATUSES` de `STATUS_*`, gerar os níveis de prioridade de uma só tabela e nomear o header `Authorization` (T-14). Manter as chaves do relatório como estão, pois fazem parte do contrato.
+
+================================
+Total: 5 findings
+================================
+```
+
+### 8ª rodada
+
+```
+================================
+ARCHITECTURE AUDIT REPORT
+================================
+Project: task-manager-api
+Stack:   Python + Flask 3.0.0
+Files:   37 analyzed | ~1550 lines of code
+
+## Summary
+CRITICAL: 0 | HIGH: 0 | MEDIUM: 2 | LOW: 1
+Deprecated APIs: none found
+
+## Findings
+
+### [MEDIUM] Duplicated Logic (AP-14)
+File: models/task.py:72-78, models/task.py:107-111, models/task.py:113-123, controllers/user_controller.py:39-40, controllers/category_controller.py:22-23
+Description: Task.count_done_by_user refaz o GROUP BY de Task.count_by, só com o filtro `status == STATUS_DONE`. Task.overdue e Task.count_overdue montam o mesmo fragmento `where(cls.is_overdue(utcnow()))`. O guard `if not name: raise ValidationError(NAME_REQUIRED_MESSAGE)` está copiado em UserController.create e CategoryController.create.
+Impact: Uma mudança numa cópia (filtro de status, regra de overdue, mensagem de nome) pode não chegar à outra.
+Recommendation: Dar a Task.count_by um parâmetro opcional de filtro e usá-lo em count_done_by_user. Extrair o filtro de overdue para um helper único. Mover o guard de nome para validators.common (T-11).
+
+### [MEDIUM] Misplaced Responsibility (AP-19)
+File: models/base.py:39-40, models/base.py:35-37, models/task.py:45-47
+Description: Persistable, a base genérica de persistência, define `to_dict_with_task_count`, que embute a chave de domínio `task_count`. Só User e Category usam, e Task herda o método sem sentido. Task.count também sobrescreve Persistable.count com outra assinatura (`count(cls, viewer_id=None)`).
+Impact: Regra de um domínio vaza para a base compartilhada, e as assinaturas divergentes dificultam usar `count` de forma polimórfica.
+Recommendation: Mover a montagem de `task_count` para os controllers de user e category, ou para um mixin só dos models que têm tarefas. Alinhar a assinatura de count ou renomear a variante com viewer (T-03).
+
+### [LOW] Magic Numbers (AP-22)
+File: controllers/task_controller.py:29, controllers/task_controller.py:131
+Description: O literal 'Acesso negado a task de outro usuário' aparece duas vezes, em TaskController.get e em _authorize_owner. Outras mensagens de resposta ficam inline em vez de em constants.py.
+Impact: A mensagem pode divergir entre as cópias, e mudar a regra exige procurar cada uma.
+Recommendation: Extrair a mensagem para uma constante nomeada em constants.py (T-14).
+
+================================
+Total: 3 findings
+================================
+```
+
+### 9ª rodada
+
+```
+================================
+ARCHITECTURE AUDIT REPORT
+================================
+Project: task-manager-api
+Stack:   Python + Flask 3.0.0
+Files:   37 analyzed | ~1561 lines of code
+
+## Summary
+CRITICAL: 0 | HIGH: 0 | MEDIUM: 2 | LOW: 0
+Deprecated APIs: none found
+
+## Findings
+
+### [MEDIUM] Missing Input Validation (AP-15)
+File: config/settings.py:16, config/settings.py:23-26
+Description: PORT, DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE e TOKEN_TTL_SECONDS são lidos com `int(env.get(...))` sem checar faixa ou formato. Valor não numérico derruba o boot com ValueError cru. DEFAULT_PAGE_SIZE=0 (ou negativo) faz `Paginator.parse` (utils/pagination.py:15-19) rejeitar toda listagem sem `limit` com 400 "Parâmetros de paginação inválidos". DEFAULT_PAGE_SIZE maior que MAX_PAGE_SIZE é aceito e cortado em silêncio. TOKEN_TTL_SECONDS não positivo invalida todo token emitido.
+Impact: Uma variável de ambiente mal configurada derruba ou desativa listagens e logins, e a mensagem enviada ao cliente não indica a causa.
+Recommendation: Validar a configuração em Settings (inteiros positivos, DEFAULT_PAGE_SIZE <= MAX_PAGE_SIZE, PORT no intervalo de portas) e falhar no boot com mensagem clara, no mesmo padrão de `_require_real_secrets` (T-11, T-01).
+
+### [MEDIUM] Duplicated Logic (AP-14)
+File: controllers/task_controller.py:29, models/task.py:38-43
+Description: A regra "usuário comum vê só as próprias tasks e as sem dono" existe em duas formas. `Task.visible_to` a expressa em SQL (`user_id == viewer_id OR user_id IS NULL`). `TaskController.get` a repete em Python (`not actor.can_view_all and task.user_id not in (None, actor.id)`).
+Impact: Uma mudança na regra de visibilidade feita em apenas uma das cópias deixa a listagem, a busca e as estatísticas divergirem do detalhe (`GET /tasks/<id>`), com risco de vazamento ou de 403 indevido.
+Recommendation: Manter a regra em um único ponto do model (ex.: `Task.is_visible_to(viewer_id)` usado por `get`, junto de `visible_to` para queries) e fazer o controller só chamar esse método (T-11, T-03).
+
+================================
+Total: 2 findings
+================================
+```
