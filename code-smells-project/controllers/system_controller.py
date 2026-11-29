@@ -1,7 +1,8 @@
 import logging
 
 from constants import API_VERSION
-from errors import DatabaseError, HealthCheckError, ValidationError
+from errors import DatabaseError, HealthCheckError
+from validators.system_validator import validate_query
 
 log = logging.getLogger(__name__)
 
@@ -29,9 +30,4 @@ class SystemController:
         log.warning("BANCO DE DADOS RESETADO")
 
     def run_query(self, dados):
-        sql = dados.get("sql", "") if isinstance(dados, dict) else ""
-        if not sql:
-            raise ValidationError("Query não informada")
-        if not isinstance(sql, str):
-            raise ValidationError("Query inválida")
-        return self.system.run_query(sql)
+        return self.system.run_query(validate_query(dados))

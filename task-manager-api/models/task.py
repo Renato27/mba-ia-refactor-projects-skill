@@ -67,6 +67,18 @@ class Task(Persistable, db.Model):
         return dict(db.session.execute(stmt).all())
 
     @classmethod
+    def count_by_user(cls):
+        return cls.count_by(cls.user_id)
+
+    @classmethod
+    def count_by_category(cls):
+        return cls.count_by(cls.category_id)
+
+    @classmethod
+    def count_by_priority(cls):
+        return cls.count_by(cls.priority)
+
+    @classmethod
     def status_counts(cls, user_id=None):
         """Task count for every known status (zero when absent), optionally for one user."""
         counts = cls.count_by(cls.status, user_id)

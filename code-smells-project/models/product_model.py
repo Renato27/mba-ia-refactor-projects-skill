@@ -1,4 +1,6 @@
-ACTIVE = "COALESCE(ativo, 1) = 1"
+from constants import PRODUCT_ACTIVE, PRODUCT_INACTIVE
+
+ACTIVE = f"COALESCE(ativo, {PRODUCT_ACTIVE}) = {PRODUCT_ACTIVE}"
 
 
 class ProductModel:
@@ -40,7 +42,7 @@ class ProductModel:
             referenced = db.execute(
                 "SELECT 1 FROM itens_pedido WHERE produto_id = ? LIMIT 1", (produto_id,)).fetchone()
             if referenced:
-                db.execute("UPDATE produtos SET ativo = 0 WHERE id = ?", (produto_id,))
+                db.execute("UPDATE produtos SET ativo = ? WHERE id = ?", (PRODUCT_INACTIVE, produto_id))
             else:
                 db.execute("DELETE FROM produtos WHERE id = ?", (produto_id,))
 

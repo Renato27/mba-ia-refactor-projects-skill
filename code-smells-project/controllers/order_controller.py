@@ -35,16 +35,16 @@ class OrderController:
         log.info("Pedido %s com status %s", pedido_id, novo_status)
 
     def sales_report(self):
-        t = self.orders.sales_totals()
-        faturamento, total_pedidos = t["faturamento"], t["total_pedidos"]
+        totais = self.orders.sales_totals()
+        faturamento, total_pedidos = totais["faturamento"], totais["total_pedidos"]
         desconto = next((faturamento * taxa for limite, taxa in SALES_DISCOUNT_TIERS if faturamento > limite), 0)
         return {
             "total_pedidos": total_pedidos,
             "faturamento_bruto": round(faturamento, MONEY_DECIMALS),
             "desconto_aplicavel": round(desconto, MONEY_DECIMALS),
             "faturamento_liquido": round(faturamento - desconto, MONEY_DECIMALS),
-            "pedidos_pendentes": t["pendentes"],
-            "pedidos_aprovados": t["aprovados"],
-            "pedidos_cancelados": t["cancelados"],
+            "pedidos_pendentes": totais["pendentes"],
+            "pedidos_aprovados": totais["aprovados"],
+            "pedidos_cancelados": totais["cancelados"],
             "ticket_medio": round(faturamento / total_pedidos, MONEY_DECIMALS) if total_pedidos > 0 else 0,
         }

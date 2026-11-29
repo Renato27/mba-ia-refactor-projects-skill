@@ -1,4 +1,4 @@
-from constants import USER_TYPE_ADMIN, USER_TYPE_CUSTOMER
+from constants import SEED_USERS
 from utils.security import hash_password
 
 SEED_PRODUCTS = [
@@ -14,13 +14,6 @@ SEED_PRODUCTS = [
     ("Camiseta Dev", "Camiseta estampa código", 59.90, 100, "vestuario"),
 ]
 
-# (nome, email, tipo); passwords come from Settings.seed_passwords keyed by email
-SEED_USERS = [
-    ("Admin", "admin@loja.com", USER_TYPE_ADMIN),
-    ("João Silva", "joao@email.com", USER_TYPE_CUSTOMER),
-    ("Maria Santos", "maria@email.com", USER_TYPE_CUSTOMER),
-]
-
 
 def seed(db, passwords):
     with db:
@@ -32,5 +25,5 @@ def seed(db, passwords):
             "INSERT INTO usuarios (nome, email, senha, tipo)"
             " SELECT ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM usuarios WHERE email = ?)",
             [(nome, email, hash_password(passwords[email]), tipo, email)
-             for nome, email, tipo in SEED_USERS if email in passwords],
+             for nome, email, tipo, *_ in SEED_USERS if email in passwords],
         )

@@ -1,0 +1,80 @@
+Phase 1 and Phase 2 are done, and I changed no files. Bash was denied, so I read every file with the Read tool and found the remaining issues by reading. I could not check the `db.*` helper names against the Flask-SQLAlchemy 3.1 docs, so the Deprecated APIs line comes from reading the code only. The regex-newline behavior in finding 3 and the logged SQL parameters in finding 1 come from known Python and SQLAlchemy behavior, not from running anything.
+
+```
+================================
+PHASE 1: PROJECT ANALYSIS
+================================
+Language:      Python (version not declared)
+Framework:     Flask 3.0.0
+Dependencies:  flask-sqlalchemy 3.1.1, flask-cors 4.0.0 (itsdangerous and werkzeug come with Flask)
+Domain:        Task management (Task, User, Category), with reports
+Architecture:  Layered MVC (config, database, models, controllers, routes, validators, middlewares, utils); the controllers hold the rules, the models hold the queries
+Source files:  37 files analyzed (~1465 lines)
+DB tables:     tasks, users, categories (SQLite, sqlite:///tasks.db, created on boot via create_all)
+Entry point:   app.py (python app.py, default 127.0.0.1:5000); seed: python seed.py
+Endpoints:     22 routes
+  GET /, GET /health
+  POST /login
+  GET /users, POST /users, GET /users/<id>, PUT /users/<id>, DELETE /users/<id>, GET /users/<id>/tasks
+  GET /tasks, POST /tasks, GET /tasks/<id>, PUT /tasks/<id>, DELETE /tasks/<id>, GET /tasks/search, GET /tasks/stats
+  GET /categories, POST /categories, PUT /categories/<id>, DELETE /categories/<id>
+  GET /reports/summary, GET /reports/user/<id>
+================================
+```
+
+```
+================================
+ARCHITECTURE AUDIT REPORT
+================================
+Project: task-manager-api
+Stack:   Python + Flask 3.0.0
+Files:   37 analyzed | ~1465 lines of code
+
+## Summary
+CRITICAL: 1 | HIGH: 1 | MEDIUM: 3 | LOW: 1
+Deprecated APIs: none found
+
+## Findings
+
+### [CRITICAL] Sensitive Data Exposure (AP-05)
+File: database/connection.py:36, database/connection.py:40
+Description: commit_or_raise chama log.exception(error_message) quando o commit falha. O texto da exceção do SQLAlchemy inclui "[SQL: ...] [parameters: (...)]" (o engine é criado sem hide_parameters). Num INSERT/UPDATE de users, esses parâmetros contêm o hash da senha (campo `password`) e o e-mail.
+Impact: Hashes de senha e e-mails vão para os logs do servidor sempre que uma gravação de usuário falha, por exemplo em corrida de cadastro com e-mail duplicado.
+Recommendation: Definir SQLALCHEMY_ENGINE_OPTIONS = {'hide_parameters': True} em create_app, vindo do módulo de configuração, para que nenhuma exceção formate parâmetros (T-05, T-13).
+
+### [HIGH] Insecure Runtime Configuration (AP-11)
+File: config/settings.py:19, config/settings.py:29-30, app.py:51
+Description: `self.debug` vem de APP_DEBUG e é repassado a `app.run(debug=settings.debug, ...)`. `_require_real_secrets` valida SECRET_KEY e ADMIN_TOKEN em produção, mas não recusa APP_DEBUG=true nem HOST=0.0.0.0 quando APP_ENV=production.
+Impact: Um deploy com APP_ENV=production e APP_DEBUG=true sobe o debugger do Werkzeug (execução remota de código) sem nenhum aviso.
+Recommendation: Em Settings, falhar no boot se is_production e debug estiverem ativos (T-01, T-15).
+
+### [MEDIUM] Missing Input Validation (AP-15)
+File: validators/user_validator.py:8, validators/category_validator.py:15, constants.py:28, constants.py:41
+Description: EMAIL_PATTERN e CATEGORY_COLOR_PATTERN terminam em `$` e são aplicados com re.match. Em Python, `$` também casa antes de um "\n" final, então "a@b.com\n" e "#aabbcc\n" passam. Com a cor, o valor passa a ter 8 caracteres numa coluna String(7).
+Impact: E-mails e cores com quebra de linha são gravados; o e-mail duplicado "a@b.com\n" escapa da unicidade.
+Recommendation: Usar re.fullmatch nos dois validadores (T-11).
+
+### [MEDIUM] Missing Input Validation (AP-15)
+File: app.py:25-28, validators/user_validator.py:13-16
+Description: Não há MAX_CONTENT_LENGTH, então request.get_json() lê corpos de qualquer tamanho. validate_password impõe só o mínimo (PASSWORD_MIN_LENGTH) e nenhum máximo; a senha vai inteira para o generate_password_hash (scrypt).
+Impact: Um corpo ou senha gigante consome memória e CPU em /login e POST /users, rotas que aceitam chamadas anônimas.
+Recommendation: Configurar MAX_CONTENT_LENGTH em Settings/create_app e adicionar PASSWORD_MAX_LENGTH em constants.py e validate_password (T-11, T-14).
+
+### [MEDIUM] Misplaced Responsibility (AP-19)
+File: controllers/user_controller.py:22, controllers/category_controller.py:15, controllers/report_controller.py:49, controllers/report_controller.py:70
+Description: Os controllers escolhem colunas do ORM e as passam ao model: `self.task_model.count_by(self.task_model.user_id)`, `.category_id`, `.priority`. O controller precisa conhecer o esquema e a forma da query.
+Impact: Uma mudança de coluna ou de agrupamento atinge quatro pontos em dois controllers; o model deixa de ser o único dono das queries.
+Recommendation: Criar em Task métodos nomeados (count_by_user, count_by_category, count_by_priority) e chamá-los dos controllers (T-03).
+
+### [LOW] Magic Numbers and Strings (AP-22)
+File: utils/pagination.py:17, utils/pagination.py:19, seed.py:45-61, routes/task_routes.py:12-42
+Description: A mensagem 'Parâmetros de paginação inválidos' está duplicada em pagination.py. O seed usa prioridades literais 1 a 4 (4º campo de cada linha), embora PRIORITY_LABELS e DEFAULT_PRIORITY existam. As rotas repetem os literais 200 e 201 em cada handler (22 ocorrências nos 5 arquivos de rotas).
+Impact: Mudar a mensagem ou uma regra exige caçar cada cópia.
+Recommendation: Extrair PAGINATION_INVALID_MESSAGE e constantes de prioridade/HTTP status em constants.py (T-14).
+
+================================
+Total: 6 findings
+================================
+```
+
+Phase 2 complete. Proceed with refactoring (Phase 3)? [y/n]

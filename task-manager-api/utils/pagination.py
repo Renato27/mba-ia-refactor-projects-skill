@@ -1,4 +1,4 @@
-from constants import MAX_INT_PARAM
+from constants import MAX_INT_PARAM, PAGINATION_INVALID_MESSAGE
 from errors import ValidationError
 
 
@@ -14,8 +14,8 @@ class Paginator:
             page = int(args.get('page', 1))
             limit = int(args.get('limit', self.default_size))
         except (TypeError, ValueError):
-            raise ValidationError('Parâmetros de paginação inválidos')
+            raise ValidationError(PAGINATION_INVALID_MESSAGE)
         if not 1 <= page <= MAX_INT_PARAM or limit < 1:
-            raise ValidationError('Parâmetros de paginação inválidos')
+            raise ValidationError(PAGINATION_INVALID_MESSAGE)
         limit = min(limit, self.max_size)
         return limit, (page - 1) * limit

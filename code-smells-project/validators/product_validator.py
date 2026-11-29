@@ -1,6 +1,7 @@
 import math
 
-from constants import DEFAULT_CATEGORY, PRODUCT_CATEGORIES, PRODUCT_NAME_MAX, PRODUCT_NAME_MIN
+from constants import (DEFAULT_CATEGORY, PRODUCT_CATEGORIES, PRODUCT_DESCRIPTION_MAX, PRODUCT_NAME_MAX,
+                       PRODUCT_NAME_MIN)
 from errors import ValidationError
 from validators.common import is_int, is_number, require_body
 
@@ -29,10 +30,12 @@ def validate_product(dados):
         raise ValidationError("Preço não pode ser negativo")
     if estoque < 0:
         raise ValidationError("Estoque não pode ser negativo")
-    if len(nome) < PRODUCT_NAME_MIN:
+    if len(nome.strip()) < PRODUCT_NAME_MIN:
         raise ValidationError("Nome muito curto")
     if len(nome) > PRODUCT_NAME_MAX:
         raise ValidationError("Nome muito longo")
+    if descricao and len(descricao) > PRODUCT_DESCRIPTION_MAX:
+        raise ValidationError("Descrição muito longa")
     if categoria not in PRODUCT_CATEGORIES:
         raise ValidationError("Categoria inválida. Válidas: " + str(PRODUCT_CATEGORIES))
     return {"nome": nome, "descricao": descricao, "preco": preco,

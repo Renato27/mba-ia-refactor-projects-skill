@@ -1,0 +1,46 @@
+================================
+PHASE 3: REFACTORING COMPLETE
+================================
+## New Project Structure
+A estrutura MVC não mudou (esta rodada só corrigiu o achado do relatório):
+```
+src/
+├── app.js            entry point (npm start)
+├── createApp.js      composition root
+├── config/index.js   loadConfig (único lugar que lê env); sem o campo morto `production`
+├── constants.js, errors.js
+├── routes/           checkout, admin, user + index
+├── controllers/      checkout, report, user
+├── services/         user, paymentGateway
+├── models/           user, course, enrollment, payment, auditLog, report
+├── validators/       checkout, pagination, user, integer
+├── middlewares/      auth, asyncHandler, errorHandler
+├── database/         index (Database + initSchema), seed
+└── utils/            logger, password (scrypt), token (HMAC)
+```
+
+## Findings Resolved
+- Unused Imports and Dead Code (AP-24) → removido `production,` do objeto retornado por `loadConfig` em `src/config/index.js:23`. A variável local continua em uso nas linhas 19, 20 e 32. Era o único achado, sem pendências.
+
+## Intentional Behavior Changes
+none. A autenticação das rotas protegidas continua como estava (decisão do dono). O campo removido não era lido por nenhum arquivo e não aparece em nenhuma resposta HTTP.
+
+## Validation
+  ✓ Application boots without errors (`npm start` com `PORT` livre; log sem `Error`/`Traceback`/`Deprecat`/`Unhandled`; startup line "rodando na porta" presente)
+  ✓ All endpoints respond (18/18 no modo admin e 18/18 no anônimo; 20/20 no Bearer, todos com o mesmo status do baseline do HEAD)
+  ✓ Response bodies match baseline except intentional changes (diff vazio nos três modos, normalizando só `token`)
+  ✓ Zero catalog anti-patterns remaining (re-scan dos sinais do catálogo sem ocorrências; `config.production` não é mais lido nem exportado)
+================================
+
+Como os modos foram checados:
+- **X-Admin-Token:** 200 nas requisições válidas, igual ao baseline.
+- **Anônimo:** 403 em `/api/admin/*` e `DELETE /api/users/:id`, e checkout público igual ao baseline.
+- **Bearer:** o usuário 1 em recurso alheio recebe 403 e no próprio recurso recebe 200.
+- **Concorrência:** 20 checkouts simultâneos deram 20 matrículas e receita de 9940 (20 × 497), consistente.
+
+Pontos que fogem do pedido:
+- **Run commands:** este projeto é Node e não tem `app.py` nem `seed.py`. Eles são dos projetos irmãos (`code-smells-project`, `task-manager-api`). Só `npm start` existe aqui, e foi o que validei.
+- **Migração MD5:** não há MD5 nem código de migração de hash legado neste projeto. `verifyPassword` em `src/utils/password.js` só aceita `scrypt$`. Não removi nada, mas se a decisão do dono se refere a este projeto, o código não implementa isso.
+- **Outras mudanças no working tree:** `git status` mostra alterações em `code-smells-project` e `task-manager-api`, além de `reports/logs/round-6/` não rastreado. Não são desta rodada. Minha única alteração foi `ecommerce-api-legacy/src/config/index.js`. Não fiz commit.
+- **Não verificado:** não consultei o grafo do codebase-memory (negado nesta sessão), e as mensagens de contrato como `USER_DELETED` ("ficaram sujos") seguem preservadas.
+- **Limpeza:** servidores encerrados por PID, portas sem listener e diretório temporário removido.

@@ -157,8 +157,9 @@ Depois rodei a skill de novo sobre o código já refatorado, para ver o que tinh
 | 3ª (`reports/logs/final-audit/run-project-N-*`) | 4 | 4 | 5 | só MEDIUM e LOW: validação, duplicação, números mágicos |
 | 4ª (`reports/logs/final-audit/closing-*`) | 5 | 2 | 5 | detalhes: seed sem transação, e-mail sem `UNIQUE`, limites de inteiro |
 | 5ª (`reports/logs/round-5/`) | 6 | 2 | 3 | `SECRET_KEY` obrigatória em produção, `.env.example` sem token de exemplo, seed criando a própria app |
+| 6ª (`reports/logs/round-6/`) | 5 | 1 | 6 | parâmetros de SQL (com hash de senha) no log de erro, debug bloqueado em produção, validações menores |
 
-A partir da 3ª rodada não houve mais CRITICAL, e todos os findings de todas as rodadas foram corrigidos. Parei na 5ª porque cada nova auditoria passou a apontar detalhes cada vez menores, e não problemas que tinham ficado para trás. O estado validado no fim está em `reports/logs/round-5/` (smoke com token admin e anônimo, concorrência do P2 e re-scan).
+A partir da 3ª rodada não houve mais CRITICAL, e todos os findings de todas as rodadas foram corrigidos. Parei na 6ª porque cada nova auditoria passou a apontar detalhes cada vez menores, e não problemas que tinham ficado para trás. O estado validado no fim está em `reports/logs/round-6/` (smoke com token admin e anônimo, concorrência do P2 e re-scan).
 
 Meu re-scan final (`validation/catalog_scan.sh`, saída em `reports/logs/final-audit/catalog-scan.txt`) procura os sinais principais do catálogo e não acha nada no P1 nem no P2. No P3 sobra um `hashlib.md5`, em `models/user.py`, que eu mantive de propósito. Os usuários de bancos antigos tinham hash MD5; no boot esse hash é embrulhado num hash werkzeug com salt (`md5+scrypt:...`). No login, o MD5 da senha digitada é conferido contra esse hash forte e a senha é regravada no formato novo. Tirar o MD5 impediria esses usuários de entrar.
 
@@ -254,7 +255,7 @@ O `NotificationService` do P3 foi removido: ninguém o usava e ele guardava a se
 Usei os mesmos scripts de smoke (`validation/smoke_pN.sh`) no código original e no refatorado, subindo cada app pelo comando documentado. Ficam em `reports/logs/`:
 
 - `baseline-project-N.txt`: app original;
-- `after-project-N*.txt`, `iteration-2/` e `final-audit/after-project-N-admin.txt` / `-anon.txt`: app refatorada, com token admin e sem credencial (o estado final está em `round-5/`);
+- `after-project-N*.txt`, `iteration-2/` e `final-audit/after-project-N-admin.txt` / `-anon.txt`: app refatorada, com token admin e sem credencial (o estado final está em `round-6/`);
 - `final-audit/concurrency-project-2.txt`: relatório depois de 20 checkouts simultâneos no P2;
 - `run-project-N-phase1-2.txt`, `run-project-N-phase3.txt` e `iteration-2/`: saída completa da skill.
 

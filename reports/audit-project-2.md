@@ -324,3 +324,30 @@ Recommendation: Extrair constantes nomeadas em `src/constants.js`, como `CARD_LO
 Total: 2 findings
 ================================
 ```
+
+### 6ª rodada
+
+```
+================================
+ARCHITECTURE AUDIT REPORT
+================================
+Project: ecommerce-api-legacy (desafio-arquitetura-ia-boilerplate)
+Stack:   Node.js + Express ^4.18.2
+Files:   32 analyzed | ~770 lines of code
+
+## Summary
+CRITICAL: 0 | HIGH: 0 | MEDIUM: 0 | LOW: 1
+Deprecated APIs: none found
+
+## Findings
+
+### [LOW] Unused Imports and Dead Code (AP-24)
+File: src/config/index.js:23
+Description: `loadConfig` retorna o campo `production` (shorthand na linha 23), mas nenhum arquivo lê `config.production`. A variável local é usada só em `devFallback` (linha 20).
+Impact: Campo morto no objeto de configuração sugere um uso que não existe.
+Recommendation: Remover `production,` do objeto retornado e manter só a variável local (T-14).
+
+================================
+Total: 1 findings
+================================
+```

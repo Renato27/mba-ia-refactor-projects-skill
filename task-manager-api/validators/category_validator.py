@@ -12,6 +12,6 @@ def validate_category_description(description):
 def validate_category_color(color):
     if color is None:
         return color
-    if not isinstance(color, str) or not re.match(CATEGORY_COLOR_PATTERN, color):
+    if not isinstance(color, str) or not re.fullmatch(CATEGORY_COLOR_PATTERN, color):
         raise ValidationError('Cor inválido')
     return color

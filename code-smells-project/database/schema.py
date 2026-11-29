@@ -1,4 +1,4 @@
-from constants import ORDER_STATUS_PENDING, USER_TYPE_CUSTOMER
+from constants import ORDER_STATUS_PENDING, PRODUCT_ACTIVE, USER_TYPE_CUSTOMER
 
 SCHEMA = [
     """CREATE TABLE IF NOT EXISTS produtos (
@@ -8,7 +8,7 @@ SCHEMA = [
         preco REAL,
         estoque INTEGER,
         categoria TEXT,
-        ativo INTEGER DEFAULT 1,
+        ativo INTEGER DEFAULT """ + str(PRODUCT_ACTIVE) + """,
         criado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP
     )""",
     """CREATE TABLE IF NOT EXISTS usuarios (

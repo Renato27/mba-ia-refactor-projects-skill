@@ -414,3 +414,54 @@ Recommendation: Renomear para `list_all` (como já nos models) e atualizar os bl
 Total: 6 findings
 ================================
 ```
+
+### 6ª rodada
+
+```
+================================
+ARCHITECTURE AUDIT REPORT
+================================
+Project: code-smells-project
+Stack:   Python + Flask 3.1.1
+Files:   37 analyzed | ~1208 lines of code
+
+## Summary
+CRITICAL: 0 | HIGH: 0 | MEDIUM: 3 | LOW: 2
+Deprecated APIs: none found
+
+## Findings
+
+### [MEDIUM] Duplicated Logic (AP-14)
+File: config/settings.py:12-16, database/seed.py:17-22
+Description: A lista dos três e-mails de seed (`admin@loja.com`, `joao@email.com`, `maria@email.com`) existe duas vezes: em `SEED_PASSWORDS` (settings) e em `SEED_USERS` (seed). O `seed()` filtra com `if email in passwords`, então um e-mail que mude em só uma das listas faz o usuário ser pulado sem erro.
+Impact: As duas cópias podem divergir, e o usuário de seed some em silêncio.
+Recommendation: Manter uma única definição dos usuários de seed (nome, e-mail, tipo, variável de env, senha demo) e derivar dela a leitura de senhas e o insert (T-11).
+
+### [MEDIUM] Missing Input Validation (AP-15)
+File: validators/product_validator.py:19-23, validators/user_validator.py:8-15
+Description: `descricao` aceita qualquer comprimento (só `nome` tem máximo, `PRODUCT_NAME_MAX`). Em `_text_fields`, `nome` só com espaços (`"   "`) passa no `all(values)` e é gravado, e o mesmo vale para `nome` de produto com 2 espaços (`PRODUCT_NAME_MIN`).
+Impact: Dados vazios na prática entram no banco, e `descricao` só é limitada pelo `MAX_CONTENT_LENGTH` de 1 MB.
+Recommendation: Aplicar `strip()` na checagem de presença/tamanho mínimo e adicionar um máximo para `descricao` em constantes (T-11).
+
+### [MEDIUM] Misplaced Responsibility (AP-19)
+File: controllers/system_controller.py:31-37
+Description: `run_query` valida o corpo inline (`isinstance(dados, dict)`, `not sql`, `isinstance(sql, str)`). Os outros controllers delegam essa validação à camada `validators/`.
+Impact: Regras de validação ficam em dois lugares e fora do padrão da camada.
+Recommendation: Mover para `validators/system_validator.py` (`validate_query`) mantendo as mesmas mensagens e status (T-03, T-11).
+
+### [LOW] Magic Numbers and Strings (AP-22)
+File: models/product_model.py:43, database/schema.py:11
+Description: A desativação grava o literal `ativo = 0` e o schema usa `DEFAULT 1`, enquanto a leitura usa a constante nomeada `ACTIVE` (`COALESCE(ativo, 1) = 1`). O significado dos flags 0/1 está espalhado.
+Impact: A regra "ativo" está definida em três pontos, sem nome para o estado inativo.
+Recommendation: Extrair constantes `PRODUCT_ACTIVE`/`PRODUCT_INACTIVE` e usá-las nos três pontos (T-14).
+
+### [LOW] Poor Naming (AP-23)
+File: controllers/order_controller.py:38-49
+Description: A variável `t` guarda o dicionário de totais de `sales_totals()` e é usada em 5 linhas do relatório.
+Impact: Nome críptico, difícil de ler e de buscar.
+Recommendation: Renomear para `totais` (T-14).
+
+================================
+Total: 5 findings
+================================
+```

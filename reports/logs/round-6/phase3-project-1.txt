@@ -1,0 +1,53 @@
+================================
+PHASE 3: REFACTORING COMPLETE
+================================
+## New Project Structure
+O projeto já estava em MVC e a estrutura não mudou. Só há um arquivo novo.
+```
+code-smells-project/
+├── app.py                    # create_app + entry point (python app.py)
+├── constants.py              # + SEED_USERS, PRODUCT_ACTIVE/INACTIVE, PRODUCT_DESCRIPTION_MAX
+├── config/settings.py        # lê SEED_USERS de constants (sem lista própria de e-mails)
+├── controllers/              # system_controller delega validação ao validator
+├── database/                 # schema usa PRODUCT_ACTIVE; seed usa SEED_USERS
+├── models/                   # product_model sem literal de flag
+├── validators/
+│   └── system_validator.py   # NOVO: validate_query
+├── middlewares/ utils/ views/ errors.py (sem alteração)
+```
+
+## Findings Resolved
+- Duplicated Logic (AP-14) → os usuários de seed (nome, e-mail, tipo, env var, senha demo) ficam só em `constants.SEED_USERS`. `settings.py` e `seed.py` derivam dessa lista. ✓
+- Missing Input Validation (AP-15) → `nome` de usuário e de produto passam por `strip()` na checagem. `descricao` tem máximo de 2000 caracteres (`PRODUCT_DESCRIPTION_MAX`). ✓
+- Misplaced Responsibility (AP-19) → a validação da query saiu do `SystemController` para `validators/system_validator.py`, com as mesmas mensagens. ✓
+- Magic Numbers (AP-22) → `PRODUCT_ACTIVE`/`PRODUCT_INACTIVE` usados em `ACTIVE`, no `UPDATE` (parametrizado) e no `DEFAULT` do schema. ✓
+- Poor Naming (AP-23) → `t` virou `totais` em `sales_report`. ✓
+
+Código que continua por ser remediação, marcado ✓:
+- Os fallbacks de senha demo em `SEED_USERS` só valem fora de produção. Com `APP_ENV=production` e sem env, nenhum usuário é criado (testado: 0 usuários).
+- `verify_password` aceita o hash legado e migra para scrypt no login (testado: 200, e o hash passou a `scrypt:`). Não mexi nele, conforme a decisão do dono.
+
+## Intentional Behavior Changes
+- `POST /usuarios` com `nome` só de espaços agora retorna 400 "Nome, email e senha são obrigatórios". Antes era aceito por engano (AP-15).
+- `POST /produtos` e `PUT /produtos/<id>` com `nome` só de espaços, ou `descricao` acima de 2000 caracteres, agora retornam 400 ("Nome muito curto" / "Descrição muito longa"). Antes eram aceitos por engano (AP-15).
+- Nenhuma outra resposta mudou.
+
+## Validation
+  ✓ Application boots without errors
+  ✓ All endpoints respond (38/38 match baseline status codes, nos 3 modos: X-Admin-Token, anônimo e Bearer de usuário)
+  ✓ Response bodies match baseline except intentional changes (diff vazio nos 3 modos; os dois casos novos de 400 não estão no smoke e foram testados à parte)
+  ✓ Zero catalog anti-patterns remaining
+
+Notas da validação:
+- **Baseline:** capturado no HEAD, com DB em diretório temporário e `ADMIN_TOKEN`/`SECRET_KEY` fixos. O `Traceback` que aparece no log, antes e depois, é o 500 esperado do `POST /admin/query` com `SELECT * FROM nope`, que enviei de propósito.
+- **Concorrência:** 20 pedidos simultâneos de 1 unidade de um produto com estoque 8 geraram exatamente 8 pedidos e estoque final 0.
+- **Produto com pedido:** `DELETE` desativa o produto e o `GET` seguinte devolve 404.
+- **Re-scan do catálogo:** sem `print`, API deprecated, SQL montado por string, SQL fora de `models/`/`database/`, Flask em `models/`, import não usado ou flag 0/1 literal. A senha demo `admin123` em `constants.py` é a fixture de desenvolvimento, desligada em produção.
+- **Limpeza:** o diretório temporário foi removido e não sobrou servidor na porta.
+================================
+
+Pontos que você precisa saber:
+- **`python seed.py` e `npm start` não existem neste projeto.** Ele só tem `python app.py`, que continua funcionando. O `seed.py` e o `npm` pertencem ao `task-manager-api` e ao `ecommerce-api-legacy`.
+- **A migração de hash legado deste projeto é de texto puro para scrypt, não de MD5.** A migração MD5 mencionada no README é do `task-manager-api`. Mantive a autenticação das rotas protegidas e não mexi em `utils/security.py`.
+- **O `git status` mostra mudanças em `task-manager-api/` e `ecommerce-api-legacy/` que não são minhas.** Parecem vir do driver paralelo que roda os outros projetos. Os arquivos que alterei estão todos em `code-smells-project/`. Nada foi commitado.
+- **Não rodei o `README.md` do projeto.** Ele não cita os limites novos de validação. Se você quiser, acrescento.

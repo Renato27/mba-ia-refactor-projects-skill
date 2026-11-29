@@ -8,7 +8,7 @@ from sqlalchemy import delete
 from app import create_app
 from config import Settings
 from constants import (ADMIN_ROLE, DEFAULT_ROLE, MANAGER_ROLE, STATUS_CANCELLED, STATUS_DONE, STATUS_IN_PROGRESS,
-                       STATUS_PENDING)
+                       PRIORITY_CRITICAL, PRIORITY_HIGH, PRIORITY_LOW, PRIORITY_MEDIUM, STATUS_PENDING)
 from database import commit_or_raise, db
 from models.category import Category
 from models.task import Task
@@ -42,22 +42,22 @@ def _tasks_data(users, categories):
     """Rows as (title, description, status, priority, user index, category index, extra fields)."""
     now = utcnow()
     rows = [
-        ('Implementar autenticação JWT', 'Adicionar autenticação real com JWT', STATUS_PENDING, 1, 0, 0,
+        ('Implementar autenticação JWT', 'Adicionar autenticação real com JWT', STATUS_PENDING, PRIORITY_CRITICAL, 0, 0,
          {'due_date': now - timedelta(days=3)}),
-        ('Criar tela de login', 'Tela de login responsiva', STATUS_IN_PROGRESS, 2, 1, 1,
+        ('Criar tela de login', 'Tela de login responsiva', STATUS_IN_PROGRESS, PRIORITY_HIGH, 1, 1,
          {'due_date': now + timedelta(days=5)}),
-        ('Configurar CI/CD', 'Pipeline com GitHub Actions', STATUS_DONE, 2, 2, 2, {'tags': 'devops,ci,github'}),
+        ('Configurar CI/CD', 'Pipeline com GitHub Actions', STATUS_DONE, PRIORITY_HIGH, 2, 2, {'tags': 'devops,ci,github'}),
         ('Corrigir bug no filtro de busca', 'Filtro não funciona com caracteres especiais', STATUS_PENDING,
-         1, 0, 3, {'due_date': now - timedelta(days=1)}),
-        ('Adicionar paginação na API', 'Endpoints retornam todos os registros', STATUS_PENDING, 3, 0, 0,
+         PRIORITY_CRITICAL, 0, 3, {'due_date': now - timedelta(days=1)}),
+        ('Adicionar paginação na API', 'Endpoints retornam todos os registros', STATUS_PENDING, PRIORITY_MEDIUM, 0, 0,
          {'due_date': now + timedelta(days=10)}),
-        ('Escrever testes unitários', 'Cobertura mínima de 80%', STATUS_PENDING, 2, 1, 0, {}),
-        ('Documentar API com Swagger', 'Gerar documentação automática', STATUS_CANCELLED, 4, 2, 0, {}),
-        ('Refatorar models', 'Melhorar organização dos models', STATUS_IN_PROGRESS, 3, 1, 0,
+        ('Escrever testes unitários', 'Cobertura mínima de 80%', STATUS_PENDING, PRIORITY_HIGH, 1, 0, {}),
+        ('Documentar API com Swagger', 'Gerar documentação automática', STATUS_CANCELLED, PRIORITY_LOW, 2, 0, {}),
+        ('Refatorar models', 'Melhorar organização dos models', STATUS_IN_PROGRESS, PRIORITY_MEDIUM, 1, 0,
          {'tags': 'refactor,tech-debt'}),
-        ('Configurar monitoramento', 'Prometheus + Grafana', STATUS_PENDING, 4, 2, 2,
+        ('Configurar monitoramento', 'Prometheus + Grafana', STATUS_PENDING, PRIORITY_LOW, 2, 2,
          {'due_date': now + timedelta(days=20)}),
-        ('Melhorar validações de input', 'Usar marshmallow ou pydantic', STATUS_PENDING, 3, 0, 0,
+        ('Melhorar validações de input', 'Usar marshmallow ou pydantic', STATUS_PENDING, PRIORITY_MEDIUM, 0, 0,
          {'tags': 'improvement,validation'}),
     ]
     return [Task(title=title, description=description, status=status, priority=priority,

@@ -10,7 +10,10 @@ FAILED = {"sucesso": False}
 DEFAULT_CATEGORY = "geral"
 PRODUCT_NAME_MIN = 2
 PRODUCT_NAME_MAX = 200
+PRODUCT_DESCRIPTION_MAX = 2000
 UNKNOWN_PRODUCT_NAME = "Desconhecido"
+PRODUCT_ACTIVE = 1
+PRODUCT_INACTIVE = 0
 
 ORDER_STATUSES = ["pendente", "aprovado", "enviado", "entregue", "cancelado"]
 ORDER_STATUS_PENDING = "pendente"
@@ -19,6 +22,13 @@ ORDER_STATUS_CANCELED = "cancelado"
 
 USER_TYPE_CUSTOMER = "cliente"
 USER_TYPE_ADMIN = "admin"
+
+# (nome, email, tipo, env var da senha, senha demo). The demo password is used only outside production.
+SEED_USERS = [
+    ("Admin", "admin@loja.com", USER_TYPE_ADMIN, "SEED_ADMIN_PASSWORD", "admin123"),
+    ("João Silva", "joao@email.com", USER_TYPE_CUSTOMER, "SEED_JOAO_PASSWORD", "123456"),
+    ("Maria Santos", "maria@email.com", USER_TYPE_CUSTOMER, "SEED_MARIA_PASSWORD", "senha123"),
+]
 
 DEFAULT_PORT = 5000
 DEFAULT_HOST = "127.0.0.1"

@@ -26,6 +26,9 @@ def create_app(settings):
     app.config['SQLALCHEMY_DATABASE_URI'] = settings.database_uri
     app.config['SQLALCHEMY_TRACK_MODIFICATIONS'] = False
     app.config['SECRET_KEY'] = settings.secret_key
+    app.config['MAX_CONTENT_LENGTH'] = settings.max_content_length
+    # Exceptions raised by the driver would otherwise print bound parameters (password hashes, e-mails) into logs.
+    app.config['SQLALCHEMY_ENGINE_OPTIONS'] = {'hide_parameters': True}
 
     if settings.cors_origins:
         CORS(app, origins=settings.cors_origins)

@@ -20,7 +20,6 @@ function loadConfig(env = process.env) {
     const devFallback = (value) => (production ? null : value);
 
     return {
-        production,
         port: Number(env.PORT) || DEFAULT_PORT,
         host: env.HOST || DEFAULT_HOST,
         databasePath: env.DATABASE_PATH || ':memory:',

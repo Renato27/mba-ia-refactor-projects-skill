@@ -4,16 +4,9 @@ import secrets
 
 from constants import (DEFAULT_DATABASE_PATH, DEFAULT_ENVIRONMENT, DEFAULT_HOST, DEFAULT_PAGE_SIZE, DEFAULT_PORT,
                        DEFAULT_TOKEN_TTL_SECONDS, MAX_PAGE_SIZE, MAX_REQUEST_BYTES, PRODUCTION_ENVIRONMENTS,
-                       SECRET_KEY_BYTES)
+                       SECRET_KEY_BYTES, SEED_USERS)
 
 log = logging.getLogger(__name__)
-
-# email -> (env var, demo password). Demo passwords are used only when APP_ENV is not production.
-SEED_PASSWORDS = {
-    "admin@loja.com": ("SEED_ADMIN_PASSWORD", "admin123"),
-    "joao@email.com": ("SEED_JOAO_PASSWORD", "123456"),
-    "maria@email.com": ("SEED_MARIA_PASSWORD", "senha123"),
-}
 
 
 class Settings:
@@ -36,7 +29,7 @@ class Settings:
             self.secret_key = secrets.token_hex(SECRET_KEY_BYTES)
             log.warning("SECRET_KEY not set; using a random per-process key (user tokens expire on restart)")
         self.seed_passwords = {}
-        for email, (var, fallback) in SEED_PASSWORDS.items():
+        for _nome, email, _tipo, var, fallback in SEED_USERS:
             value = env.get(var)
             if value:
                 self.seed_passwords[email] = value

@@ -1,0 +1,51 @@
+```
+================================
+PHASE 3: REFACTORING COMPLETE
+================================
+## New Project Structure
+A estrutura MVC já existia e foi mantida. Só mudou o conteúdo de alguns arquivos.
+task-manager-api/
+├── app.py                  # create_app: agora define MAX_CONTENT_LENGTH e hide_parameters
+├── config/settings.py      # novo max_content_length; recusa APP_DEBUG=true em produção
+├── constants.py            # novas constantes: PASSWORD_MAX_LENGTH, MAX_CONTENT_LENGTH, PAGINATION_INVALID_MESSAGE, HTTP_OK/HTTP_CREATED, PRIORITY_*
+├── models/task.py          # novos count_by_user, count_by_category, count_by_priority
+├── controllers/            # user, category e report chamam os métodos nomeados do model
+├── routes/                 # usam HTTP_OK e HTTP_CREATED
+├── validators/             # re.fullmatch; teto de tamanho da senha
+├── utils/pagination.py     # usa PAGINATION_INVALID_MESSAGE
+└── seed.py                 # prioridades via constantes
+
+## Findings Resolved
+- Sensitive Data Exposure (AP-05) → SQLALCHEMY_ENGINE_OPTIONS com hide_parameters=True. Forcei um IntegrityError e o hash da senha não apareceu no log.
+- Insecure Runtime Configuration (AP-11) → Settings falha no boot com APP_ENV=production e APP_DEBUG=true. Testei: levanta RuntimeError. Produção sem debug sobe normalmente.
+- Missing Input Validation, regex (AP-15) → e-mail e cor usam re.fullmatch. "z@x.com\n" e "#aabbcc\n" agora dão 400.
+- Missing Input Validation, tamanho (AP-15) → MAX_CONTENT_LENGTH de 1 MiB, configurável por env. Senha limitada a 128 caracteres (128 passa, 129 dá 400). Corpo de 2 MiB dá 413.
+- Misplaced Responsibility (AP-19) → os controllers não passam mais colunas do ORM. Task expõe métodos nomeados.
+- Magic Numbers (AP-22) → mensagem de paginação em constante, status 200/201 e prioridades do seed em constantes.
+- Decisões do dono mantidas: autenticação das rotas protegidas e migração do MD5 legado (login do seed continua funcionando nas três execuções).
+
+## Intentional Behavior Changes
+- POST /users com e-mail terminado em "\n": 201 → 400 "Email inválido" (correção de validação, AP-15).
+- POST /categories com cor terminada em "\n": 201 → 400 "Cor inválido" (AP-15).
+- Senha com mais de 128 caracteres: antes aceita, agora 400 (AP-15).
+- Corpo de requisição acima de 1 MiB: agora 413 (AP-15).
+- Boot com APP_ENV=production e APP_DEBUG=true: agora falha (AP-11).
+- Nos diffs de /reports/summary e nos ids de criações seguintes, os valores mudam só porque os dois cadastros acima deixaram de ser criados.
+- As mensagens de erro de log deixam de incluir parâmetros SQL (AP-05).
+
+## Validation
+  ✓ Application boots without errors (nenhum Traceback ou DeprecationWarning nos logs de app e seed)
+  ✓ All endpoints respond (43/43 por modo, admin, anônimo e Bearer; só diferem os 2 casos acima, que agora dão 400)
+  ✓ Response bodies match baseline except intentional changes (admin: os diffs são só as rejeições listadas e seus efeitos em ids e contagens; anônimo: só a rejeição do e-mail; Bearer: as mesmas rejeições de admin)
+  ✓ Zero catalog anti-patterns remaining (o re-scan só achou falsos positivos: nomes de blueprint e o helper utcnow)
+================================
+```
+
+- **Baseline:** o baseline é o HEAD, que é o código antes das edições. Cada modo rodou com banco novo, o `seed.py` documentado e `python app.py` com `PORT` livre.
+- **Não verificado:**
+  - Não há teste de concorrência, porque não alterei nenhuma transação.
+  - Não conferi nas páginas da documentação do Flask-SQLAlchemy se o `hide_parameters` passa pelo `SQLALCHEMY_ENGINE_OPTIONS`. O teste real mostrou que passa: o hash não apareceu no log.
+- **`npm start`:** este projeto é Python e não tem `npm`. Os comandos `python app.py` e `python seed.py` seguem funcionando.
+- **Commit:** não fiz commit.
+- **Arquivos que não são meus:** o `git status` mostra outras mudanças que eu não fiz, em `code-smells-project/`, em `ecommerce-api-legacy/src/config/index.js` e em `reports/logs/round-6/`. O status do início da sessão estava limpo, então elas vieram de outro processo. Não toquei nelas.
+- **Limpeza:** os arquivos temporários e os bancos da validação foram removidos, e nada ficou escutando.
