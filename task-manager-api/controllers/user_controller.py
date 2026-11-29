@@ -20,7 +20,7 @@ class UserController:
 
     def list(self, args):
         limit, offset = self.paginator.parse(args)
-        task_counts = self.task_model.count_by_user()
+        task_counts = self.task_model.count_by(self.task_model.user_id)
         return [with_task_count(user, task_counts)
                 for user in self.user_model.list_all(limit, offset)]
 

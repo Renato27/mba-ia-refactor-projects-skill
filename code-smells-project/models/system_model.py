@@ -1,6 +1,6 @@
 import sqlite3
 
-from errors import DatabaseError
+from errors import DatabaseError, HealthCheckError
 
 COUNT_QUERIES = {
     "produtos": "SELECT COUNT(*) FROM produtos",
@@ -25,7 +25,7 @@ class SystemModel:
         try:
             return {tabela: db.execute(sql).fetchone()[0] for tabela, sql in COUNT_QUERIES.items()}
         except sqlite3.Error as exc:
-            raise DatabaseError("Falha ao consultar o banco") from exc
+            raise HealthCheckError("Falha ao consultar o banco") from exc
 
     def reset(self):
         db = self._db()

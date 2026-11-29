@@ -10,6 +10,8 @@ A skill fica em `.claude/skills/refactor-arch/` (Claude Code) e está copiada, i
 | `ecommerce-api-legacy/` | Node.js, Express 4, sqlite3 | [reports/audit-project-2.md](reports/audit-project-2.md) |
 | `task-manager-api/` | Python, Flask 3.0, Flask-SQLAlchemy | [reports/audit-project-3.md](reports/audit-project-3.md) |
 
+No resto do texto, P1, P2 e P3 são `code-smells-project`, `ecommerce-api-legacy` e `task-manager-api`. "Contrato" é o que a API já expunha: rotas, campos, status e formato de resposta.
+
 ## A) Análise Manual
 
 Li o código dos três projetos antes de escrever a skill e subi as aplicações originais para registrar como respondiam (arquivos `reports/logs/baseline-project-N.txt`). As linhas citadas são do código original, commit `6d1ce62`.
@@ -131,9 +133,11 @@ Conferi com grep que nenhuma regra usa nome destes projetos (`produtos`, `AppMan
 |---|---|
 | As portas 5000 e 5055 já estavam ocupadas por outro servidor na minha máquina, e o primeiro teste "passou" batendo no servidor errado | A validação escolhe uma porta livre, sobe a app com `PORT` e só considera pronta quando o processo está vivo, o log mostra a linha de startup da própria app e a resposta bate. As apps refatoradas aceitam `PORT`, mantendo as portas padrão. |
 | `kill` no PID do `npm start` deixava o `node` filho rodando | O procedimento manda matar os filhos pelo PID e proíbe `pkill -f`. |
-| Trocar o hash de senha sem quebrar o login dos usuários do seed | O playbook descreve a migração: verifica o formato antigo e, se bater, regrava no novo. No P3 os MD5 antigos são embrulhados no boot. |
+| Trocar o hash de senha sem quebrar o login dos usuários do seed | O playbook descreve a migração: verifica o formato antigo e, se bater, regrava no novo. No P3 os MD5 antigos são embrulhados no boot (detalhes em C). |
 | O handler genérico do Flask transformava 404 em 500 | O exemplo do playbook deixa `HTTPException` passar antes do handler genérico. |
 | Na 1ª execução a skill deixou pendências (autorização, integridade, paginação, CORS, lock de transação) porque o contrato dizia para preservar tudo | Reescrevi o contrato: preservar o comportamento das requisições válidas, resolver todo finding e tratar senhas de seed como fixture de desenvolvimento. Rodei a skill de novo nos três projetos. |
+
+Fiz o P1 primeiro, ajustei as referências com o que aprendi e só depois copiei a skill para P2 e P3.
 
 ## C) Resultados
 
@@ -149,7 +153,7 @@ Execução sobre o código original:
 
 A skill encontrou todos os itens da minha análise manual: 14 de 14 no P1, 13 de 13 no P2 e 14 de 14 no P3. Às vezes com outro agrupamento; por exemplo, o meu "sem separação de camadas" do P1 virou AP-07 e AP-19 no relatório dela.
 
-Depois rodei a skill de novo sobre o código já refatorado, para ver o que tinha sobrado. Cada rodada foi uma Fase 2 somente leitura seguida da Fase 3 de correção:
+Depois rodei a skill de novo sobre o código já refatorado, para ver o que tinha sobrado. Cada rodada foi uma Fase 2 somente leitura seguida da Fase 3 de correção. As colunas P1, P2 e P3 são o número de findings que a auditoria de cada rodada reportou:
 
 | Rodada | P1 | P2 | P3 | O que apareceu |
 |---|---|---|---|---|
@@ -162,7 +166,7 @@ Depois rodei a skill de novo sobre o código já refatorado, para ver o que tinh
 | 8ª (`reports/logs/round-8/`) | não rodou (já zerado) | 2 | 3 | hash de senha calculado com a transação aberta (P2), duplicação e constantes (P3) |
 | 9ª (`reports/logs/round-9/`) | não rodou | 3 | 2 | checkout sem limite de tentativas de senha e cobrança fora da transação (P2), validação e duplicação (P3) |
 
-A partir da 3ª rodada não houve mais CRITICAL, e todos os findings de todas as rodadas foram corrigidos. Parei na 9ª porque cada nova auditoria passou a apontar detalhes cada vez menores, e não problemas que tinham ficado para trás. O estado validado no fim está em `reports/logs/round-9/` (smoke com token admin e anônimo, concorrência do P2 e re-scan), além do `npm test` do ecommerce-api-legacy com 12 de 12 testes passando.
+A partir da 3ª rodada não houve mais CRITICAL, e todos os findings de todas as rodadas foram corrigidos, exceto os três itens do P2 que ficaram abertos de propósito e a migração de MD5 do P3 que mantive, ambos descritos abaixo. Parei na 9ª porque cada nova auditoria passou a apontar detalhes cada vez menores, e não problemas que tinham ficado para trás. O estado validado no fim está em `reports/logs/round-9/` (smoke com token admin e anônimo, concorrência do P2 e re-scan), além do `npm test` do ecommerce-api-legacy com 12 de 12 testes passando.
 
 Meu re-scan final (`validation/catalog_scan.sh`, saída em `reports/logs/final-audit/catalog-scan.txt`) procura os sinais principais do catálogo e no P1 não acha nada; no P2 só aparecem 3 funções auxiliares em `test/*.test.js` que montam `SELECT COUNT(*)` com nomes de tabela fixos do próprio teste, sem dado de requisição. No P3 sobra um `hashlib.md5`, em `models/user.py`, que eu mantive de propósito. Os usuários de bancos antigos tinham hash MD5; no boot esse hash é embrulhado num hash werkzeug com salt (`md5+scrypt:...`). No login, o MD5 da senha digitada é conferido contra esse hash forte e a senha é regravada no formato novo. Tirar o MD5 impediria esses usuários de entrar.
 
@@ -182,11 +186,9 @@ O PROMPT pede que os endpoints originais continuem respondendo e também que os 
 | `DELETE` de usuário apaga matrícula e pagamento em cascata, e produto com pedido é desativado em vez de sumir | P1, P2 | Dados órfãos (AP-18). |
 | Checkout responde 429 depois de 5 senhas erradas para o mesmo e-mail (ou 20 por IP) em 15 minutos | P2 | Sem limite, o checkout permitia força bruta de senha (AP-12). |
 
-Ficaram abertos de propósito no P2, por limite de projeto: a diferença entre 401 e 200 no checkout ainda revela se um e-mail existe (mudar isso quebraria o contrato do checkout); o limitador de tentativas vale por processo (um armazenamento compartilhado exigiria dependência nova); o estorno só é registrado em log porque o gateway de pagamento é simulado.
+Ficaram abertos de propósito no P2: a diferença entre 401 e 200 no checkout ainda revela se um e-mail existe (mudar isso quebraria o contrato do checkout); o limitador de tentativas vale por processo (um armazenamento compartilhado exigiria dependência nova); o estorno só é registrado em log porque o gateway de pagamento é simulado.
 
-Decisões tomadas por mim como dono do projeto, depois de revisar os relatórios:
-- Manter a autenticação nas rotas protegidas. Os endpoints originais continuam respondendo igual para quem envia credencial, e as falhas CRITICAL/HIGH ficam corrigidas.
-- Manter a migração de senhas MD5 no task-manager-api, para que usuários de bancos antigos consigam entrar. É a única ocorrência que o re-scan do catálogo ainda mostra, e ela é intencional.
+Manter a autenticação nas rotas protegidas e a migração de MD5 do P3 (explicada em "Relatórios da Fase 2") foram decisões minhas, depois de revisar os relatórios.
 
 ### Estrutura antes e depois
 
@@ -239,7 +241,7 @@ O `NotificationService` do P3 foi removido: ninguém o usava e ele guardava a se
 | Linguagem detectada | Python | JavaScript (Node.js) | Python |
 | Framework detectado | Flask 3.1.1 | Express ^4.18.2 | Flask 3.0.0 |
 | Domínio descrito | e-commerce (produto, usuário, pedido) | LMS com checkout (curso, matrícula, pagamento) | Task Manager (task, usuário, categoria) |
-| Arquivos analisados batem | 4 | 3 | 15 |
+| Arquivos analisados batem | 4 | 3 | 15 (do código original) |
 | Relatório segue o template | sim | sim | sim |
 | Arquivo e linha em cada finding | sim, conferi 6 citações no commit original | sim, 6 conferidas | sim, 7 conferidas |
 | Ordenado de CRITICAL a LOW | sim | sim | sim |
@@ -277,7 +279,7 @@ Boot do P2 refatorado (`PORT=3101 npm start`); antes o log mostrava o número in
 [INFO] Processando cartão final 4444
 ```
 
-Com o header `X-Admin-Token`, as requisições do smoke dão o mesmo status e o mesmo corpo do original. As diferenças são as correções de segurança: senha e segredo não aparecem mais nas respostas, e o token do login é assinado. Sem credencial, as rotas protegidas respondem 401 ou 403.
+Com o header `X-Admin-Token`, as requisições do smoke dão o mesmo status e o mesmo corpo do original, exceto pelas correções de segurança (ver "Mudanças de contrato").
 
 ### Comportamento em cada stack
 
@@ -321,25 +323,25 @@ claude -p "/refactor-arch" --model sonnet --permission-mode dontAsk \
 claude -p "y" --resume "$(jq -r .session_id fase1-2.json)" --model sonnet --permission-mode auto
 ```
 
-Ordem que segui: P1 primeiro, ajustei as referências e depois copiei a skill para P2 e P3. Na segunda rodada ajustei o contrato e executei nos três de novo.
-
 ### Validar
 
 Cada app aceita `PORT`. As rotas protegidas aceitam o header `X-Admin-Token` com o valor de `ADMIN_TOKEN` ou `Authorization: Bearer <token>` devolvido pelo login. As variáveis estão no `.env.example` de cada projeto.
 
 ```bash
 # Projeto 1 (padrão 5000). Apague o banco antes: o smoke termina chamando /admin/reset-db
-cd code-smells-project && rm -f loja.db && ADMIN_TOKEN=dev PORT=5101 .venv/bin/python app.py &
-TOKEN=dev bash ../validation/smoke_p1.sh http://localhost:5101
+(cd code-smells-project && rm -f loja.db && ADMIN_TOKEN=dev PORT=5101 .venv/bin/python app.py) &
+TOKEN=dev bash validation/smoke_p1.sh http://localhost:5101
 
 # Projeto 2 (padrão 3000)
-cd ecommerce-api-legacy && ADMIN_TOKEN=dev PORT=3101 node src/app.js &
-TOKEN=dev bash ../validation/smoke_p2.sh http://localhost:3101
+(cd ecommerce-api-legacy && ADMIN_TOKEN=dev PORT=3101 node src/app.js) &
+TOKEN=dev bash validation/smoke_p2.sh http://localhost:3101
 
 # Projeto 3 (padrão 5000)
-cd task-manager-api && .venv/bin/python seed.py && ADMIN_TOKEN=dev PORT=5103 .venv/bin/python app.py &
-TOKEN=dev bash ../validation/smoke_p3.sh http://localhost:5103
+(cd task-manager-api && .venv/bin/python seed.py && ADMIN_TOKEN=dev PORT=5103 .venv/bin/python app.py) &
+TOKEN=dev bash validation/smoke_p3.sh http://localhost:5103
 ```
+
+Para parar, use `kill %1` (ou o número do job de cada servidor) ou `kill <PID>`. Não use `pkill`.
 
 Cada linha da saída traz `STATUS MÉTODO ROTA` e, abaixo, o corpo. Para comparar com o original:
 

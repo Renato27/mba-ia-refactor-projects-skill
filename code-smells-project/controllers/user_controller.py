@@ -3,16 +3,16 @@ import logging
 from constants import FAILED, USER_TYPE_CUSTOMER
 from controllers.access import ensure_owner_or_admin
 from errors import ConflictError, NotFoundError, UnauthorizedError
-from utils.security import hash_password, verify_password
+from utils.security import hash_password, issue_token, verify_password
 from validators.user_validator import validate_login, validate_new_user
 
 log = logging.getLogger(__name__)
 
 
 class UserController:
-    def __init__(self, users, issue_token, page_limits):
+    def __init__(self, users, secret_key, page_limits):
         self.users = users
-        self.issue_token = issue_token
+        self.secret_key = secret_key
         self.page_limits = page_limits
 
     def list_all(self, limit, offset):
@@ -42,6 +42,6 @@ class UserController:
                     self.users.update_password_hash(row["id"], hash_password(senha))
                 log.info("Login bem-sucedido id=%s", row["id"])
                 return {"id": row["id"], "nome": row["nome"], "email": row["email"], "tipo": row["tipo"],
-                        "token": self.issue_token(row["id"])}
+                        "token": issue_token(self.secret_key, row["id"])}
         log.info("Login falhou")
         raise UnauthorizedError("Email ou senha inválidos", FAILED)

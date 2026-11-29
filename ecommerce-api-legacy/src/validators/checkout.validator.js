@@ -12,12 +12,9 @@ const CARD_PATTERN = new RegExp(`^\\d{${MIN_CARD_DIGITS},${MAX_CARD_DIGITS}}$`);
 
 const isText = (value, maxLength) => typeof value === 'string' && value.length <= maxLength;
 
-// c_id aceita inteiro positivo, como número ou como texto numérico.
-const parseCourseId = (value) => parseSafeInt(value) || null;
-
 function parseCheckoutInput(body = {}) {
     const { usr, eml, pwd, c_id: rawCourseId, card } = body;
-    const courseId = parseCourseId(rawCourseId);
+    const courseId = parseSafeInt(rawCourseId); // c_id: inteiro positivo, número ou texto numérico
     const valid = usr && eml && card && courseId
         && isText(usr, MAX_NAME_LENGTH)
         && isText(eml, MAX_EMAIL_LENGTH) && EMAIL_PATTERN.test(eml)

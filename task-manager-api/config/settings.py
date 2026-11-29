@@ -9,8 +9,6 @@ log = logging.getLogger(__name__)
 
 
 class Settings:
-    """All runtime configuration, read once from environment variables."""
-
     def __init__(self, env=os.environ):
         self.app_env = env.get('APP_ENV', DEFAULT_APP_ENV).lower()
         self.port = self._integer(env, 'PORT', DEFAULT_PORT, maximum=MAX_PORT)

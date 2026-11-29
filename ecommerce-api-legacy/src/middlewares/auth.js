@@ -6,7 +6,7 @@ const { verifyToken } = require('../utils/token');
 const safeEqual = (a, b) => a.length === b.length && crypto.timingSafeEqual(a, b);
 
 // Aceita o token de admin (header de admin) ou um Bearer assinado de usuário existente.
-// Sem credencial válida: 403 (mesmo status que o admin guard original devolvia).
+// Sem credencial válida: 403.
 function createAuth({ adminToken, secretKey, users }) {
     const expectedAdmin = Buffer.from(adminToken || '');
     const hasAdminToken = (req) => expectedAdmin.length > 0

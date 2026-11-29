@@ -6,8 +6,6 @@ from errors import NotFoundError
 
 
 class Persistable:
-    """Shared persistence helpers for the ORM models."""
-
     not_found_message = 'Registro não encontrado'
 
     @classmethod
@@ -24,12 +22,12 @@ class Persistable:
         return entity
 
     @classmethod
-    def ordered_page(cls, stmt, limit=None, offset=None):
+    def ordered_page(cls, stmt, limit, offset):
         """`stmt` ordered by id and cut to one page: the single place that defines list ordering."""
         return stmt.order_by(cls.id).limit(limit).offset(offset)
 
     @classmethod
-    def list_all(cls, limit=None, offset=None):
+    def list_all(cls, limit, offset):
         return db.session.scalars(cls.ordered_page(select(cls), limit, offset)).all()
 
     @classmethod

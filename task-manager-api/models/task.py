@@ -33,8 +33,6 @@ class Task(Persistable, db.Model):
     user = db.relationship('User', backref='tasks')
     category = db.relationship('Category', backref='tasks')
 
-    # ---- queries -------------------------------------------------------
-
     @classmethod
     def visible_to(cls, stmt, viewer_id):
         """Restrict `stmt` to what an ordinary user sees: own tasks and tasks without an owner (None: no limit)."""
@@ -51,7 +49,7 @@ class Task(Persistable, db.Model):
         return db.session.scalar(cls.visible_to(select(func.count()).select_from(cls), viewer_id))
 
     @classmethod
-    def list_with_relations(cls, limit=None, offset=None, viewer_id=None):
+    def list_with_relations(cls, limit, offset, viewer_id):
         stmt = cls.visible_to(select(cls).options(joinedload(cls.user), joinedload(cls.category)), viewer_id)
         return db.session.scalars(cls.ordered_page(stmt, limit, offset)).unique().all()
 
@@ -84,18 +82,6 @@ class Task(Persistable, db.Model):
         return dict(db.session.execute(stmt).all())
 
     @classmethod
-    def count_by_user(cls):
-        return cls.count_by(cls.user_id)
-
-    @classmethod
-    def count_by_category(cls):
-        return cls.count_by(cls.category_id)
-
-    @classmethod
-    def count_by_priority(cls):
-        return cls.count_by(cls.priority)
-
-    @classmethod
     def status_counts(cls, user_id=None, viewer_id=None):
         """Task count for every known status (zero when absent), optionally for one user or one viewer."""
         counts = cls.count_by(cls.status, user_id, viewer_id)
@@ -115,17 +101,13 @@ class Task(Persistable, db.Model):
         return cls.count_by(cls.user_id, status=STATUS_DONE)
 
     @classmethod
-    def _overdue_clause(cls):
-        return cls.is_overdue(utcnow())
-
-    @classmethod
     def overdue(cls, limit, offset):
-        stmt = select(cls).where(cls._overdue_clause())
+        stmt = select(cls).where(cls.is_overdue(utcnow()))
         return db.session.scalars(cls.ordered_page(stmt, limit, offset)).all()
 
     @classmethod
     def count_overdue(cls, user_id=None, viewer_id=None):
-        stmt = cls.visible_to(select(func.count()).select_from(cls).where(cls._overdue_clause()), viewer_id)
+        stmt = cls.visible_to(select(func.count()).select_from(cls).where(cls.is_overdue(utcnow())), viewer_id)
         if user_id is not None:
             stmt = stmt.where(cls.user_id == user_id)
         return db.session.scalar(stmt)
@@ -138,8 +120,6 @@ class Task(Persistable, db.Model):
     def count_done_since(cls, moment):
         return db.session.scalar(
             select(func.count()).select_from(cls).where(cls.status == STATUS_DONE, cls.updated_at >= moment))
-
-    # ---- rules and serialization ---------------------------------------
 
     # The one overdue rule: due date passed and the task is not closed. SQLAlchemy's hybrid_method
     # evaluates it on an instance (below) and, via `.expression`, inside queries.

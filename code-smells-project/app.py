@@ -1,6 +1,4 @@
 import logging
-from functools import partial
-
 from flask import Flask
 from flask_cors import CORS
 
@@ -16,7 +14,6 @@ from models.order_model import OrderModel
 from models.product_model import ProductModel
 from models.system_model import SystemModel
 from models.user_model import UserModel
-from utils.security import issue_token
 from validators.common import PageLimits
 from views.order_views import build_order_blueprint
 from views.product_views import build_product_blueprint
@@ -27,8 +24,7 @@ from views.user_views import build_user_blueprint
 log = logging.getLogger(__name__)
 
 
-def create_app(settings=None):
-    settings = settings or Settings()
+def create_app(settings):
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 
     app = Flask(__name__)
@@ -44,10 +40,9 @@ def create_app(settings=None):
     users = UserModel(get_db)
     auth = Auth(users)
     page_limits = PageLimits(settings.page_size, settings.max_page_size)
-    issue = partial(issue_token, settings.secret_key)
     app.register_blueprint(build_product_blueprint(
         ProductController(ProductModel(get_db), page_limits), auth))
-    app.register_blueprint(build_user_blueprint(UserController(users, issue, page_limits), auth))
+    app.register_blueprint(build_user_blueprint(UserController(users, settings.secret_key, page_limits), auth))
     app.register_blueprint(build_order_blueprint(OrderController(OrderModel(get_db), page_limits), auth))
     app.register_blueprint(build_system_blueprint(
         SystemController(SystemModel(get_db), settings.environment)))

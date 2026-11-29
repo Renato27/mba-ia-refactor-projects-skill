@@ -19,7 +19,7 @@ def _enable_sqlite_foreign_keys(dbapi_connection, _record):
 
 
 def init_db(app):
-    """Bind the extension to the app and create the schema (as the app always did on boot)."""
+    """Bind the extension to the app and create the schema."""
     db.init_app(app)
     with app.app_context():
         if db.engine.dialect.name == 'sqlite':

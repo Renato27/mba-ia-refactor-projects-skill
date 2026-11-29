@@ -24,7 +24,7 @@ def close_db(_exc=None):
 
 
 def init_db(seed_passwords):
-    """Create tables and seed on an empty database (same behavior as the original boot)."""
+    """Create tables and seed on an empty database."""
     db = get_db()
     with db:
         for statement in SCHEMA:

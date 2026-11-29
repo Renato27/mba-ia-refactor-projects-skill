@@ -2,7 +2,6 @@ const { AppError, UnauthorizedError } = require('../errors');
 const { ERROR_MESSAGES } = require('../constants');
 const { hashPassword, verifyPassword } = require('../utils/password');
 
-// Regras de identidade e cadastro de usuário, usadas pelo checkout.
 class UserService {
     constructor({ users, newUserPassword, logger }) {
         Object.assign(this, { users, newUserPassword, logger });

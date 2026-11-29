@@ -1,7 +1,6 @@
 import logging
 
 from constants import API_VERSION
-from errors import DatabaseError, HealthCheckError
 from validators.system_validator import validate_query
 
 log = logging.getLogger(__name__)
@@ -13,10 +12,7 @@ class SystemController:
         self.environment = environment
 
     def health(self):
-        try:
-            counts = self.system.counts()
-        except DatabaseError as exc:
-            raise HealthCheckError("Falha ao consultar o banco") from exc
+        counts = self.system.counts()
         return {
             "status": "ok",
             "database": "connected",

@@ -46,7 +46,7 @@ class ReportController:
         }
 
     def _tasks_by_priority(self):
-        by_priority = self.task_model.count_by_priority()
+        by_priority = self.task_model.count_by(self.task_model.priority)
         return {label: by_priority.get(priority, 0) for priority, label in PRIORITY_LABELS.items()}
 
     def _overdue(self, now, limit, offset):
@@ -67,7 +67,7 @@ class ReportController:
         }
 
     def _user_productivity(self, limit, offset):
-        totals_by_user = self.task_model.count_by_user()
+        totals_by_user = self.task_model.count_by(self.task_model.user_id)
         done_by_user = self.task_model.count_done_by_user()
         productivity = []
         for user in self.user_model.list_all(limit, offset):

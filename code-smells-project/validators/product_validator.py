@@ -8,7 +8,6 @@ from validators.common import is_int, is_number, require_body
 
 def validate_product(dados):
     """Return the cleaned product fields (same rules for create and update)."""
-    # same message the original gave for a JSON array
     require_body(dados, not_object_message="Nome é obrigatório")
     for campo, msg in (("nome", "Nome é obrigatório"), ("preco", "Preço é obrigatório"),
                        ("estoque", "Estoque é obrigatório")):

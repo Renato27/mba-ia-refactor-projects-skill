@@ -3,7 +3,7 @@ const { AppError } = require('../errors');
 const { ERROR_MESSAGES, HTTP_STATUS } = require('../constants');
 const logger = require('../utils/logger');
 
-// Mantém o formato original: corpo de texto puro com o status da falha.
+// Corpo de texto puro com o status da falha.
 function errorHandler(err, req, res, next) {
     if (res.headersSent) return next(err);
     if (err instanceof AppError) return res.status(err.status).send(err.message);

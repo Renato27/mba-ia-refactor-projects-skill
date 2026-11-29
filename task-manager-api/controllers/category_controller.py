@@ -12,7 +12,7 @@ class CategoryController:
 
     def list(self, args):
         limit, offset = self.paginator.parse(args)
-        task_counts = self.task_model.count_by_category()
+        task_counts = self.task_model.count_by(self.task_model.category_id)
         return [with_task_count(category, task_counts)
                 for category in self.category_model.list_all(limit, offset)]
 

@@ -1,4 +1,3 @@
-"""Script para popular o banco com dados iniciais"""
 import logging
 import os
 from datetime import timedelta
