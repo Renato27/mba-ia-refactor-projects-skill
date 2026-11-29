@@ -36,6 +36,9 @@ class Persistable:
     def count(cls):
         return db.session.scalar(select(func.count()).select_from(cls))
 
+    def to_dict_with_task_count(self, counts):
+        return {**self.to_dict(), 'task_count': counts.get(self.id, 0)}
+
     def save(self, error_message, conflict_message=CONFLICT_MESSAGE):
         db.session.add(self)
         commit_or_raise(error_message, conflict_message)

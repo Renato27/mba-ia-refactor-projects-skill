@@ -4,10 +4,10 @@ from functools import wraps
 
 from flask import g, request
 
-from constants import ADMIN_TOKEN_HEADER
+from constants import ADMIN_TOKEN_HEADER, AUTHORIZATION_HEADER
 from errors import ForbiddenError, UnauthorizedError
 
-CurrentUser = namedtuple('CurrentUser', 'id is_admin')
+CurrentUser = namedtuple('CurrentUser', 'id is_admin can_view_all')
 BEARER_PREFIX = 'Bearer '
 
 
@@ -22,15 +22,15 @@ class Auth:
     def _resolve(self):
         supplied = request.headers.get(ADMIN_TOKEN_HEADER)
         if supplied and self.admin_token and hmac.compare_digest(supplied.encode(), self.admin_token.encode()):
-            return CurrentUser(None, True)
-        header = request.headers.get('Authorization', '')
+            return CurrentUser(None, True, True)
+        header = request.headers.get(AUTHORIZATION_HEADER, '')
         if not header.startswith(BEARER_PREFIX):
             return None
         user_id = self.token_signer.verify(header[len(BEARER_PREFIX):].strip())
         user = self.user_model.find(user_id) if user_id is not None else None
         if not user or not user.active:
             return None
-        return CurrentUser(user.id, user.is_admin())
+        return CurrentUser(user.id, user.is_admin(), user.can_view_all())
 
     def _guard(self, view, check=None, public=False):
         """Wrap `view`: resolve the caller, reject anonymous ones unless `public`, then run `check(user, kwargs)`."""
@@ -56,6 +56,12 @@ class Auth:
         def check(user, kwargs):
             if not user.is_admin:
                 raise ForbiddenError('Acesso restrito a administradores')
+        return self._guard(view, check)
+
+    def manager_or_admin(self, view):
+        def check(user, kwargs):
+            if not user.can_view_all:
+                raise ForbiddenError('Acesso restrito a administradores e gerentes')
         return self._guard(view, check)
 
     def self_or_admin(self, param):

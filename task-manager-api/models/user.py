@@ -2,7 +2,7 @@ import hashlib
 
 from werkzeug.security import check_password_hash, generate_password_hash
 
-from constants import (ADMIN_ROLE, DEFAULT_ROLE, EMAIL_MAX_LENGTH, LEGACY_MIGRATION_BATCH, NAME_MAX_LENGTH,
+from constants import (ADMIN_ROLE, DEFAULT_ROLE, MANAGER_ROLE, EMAIL_MAX_LENGTH, LEGACY_MIGRATION_BATCH, NAME_MAX_LENGTH,
                        PASSWORD_HASH_MAX_LENGTH, ROLE_MAX_LENGTH)
 from database import commit_or_raise, db
 from models.base import Persistable
@@ -55,6 +55,10 @@ class User(Persistable, db.Model):
 
     def is_admin(self):
         return self.role == ADMIN_ROLE
+
+    def can_view_all(self):
+        """Admins and managers read every task and the global listings."""
+        return self.role in (ADMIN_ROLE, MANAGER_ROLE)
 
     def to_dict(self):
         return {

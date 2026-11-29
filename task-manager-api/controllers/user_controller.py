@@ -20,7 +20,7 @@ class UserController:
     def list(self, args):
         limit, offset = self.paginator.parse(args)
         task_counts = self.task_model.count_by_user()
-        return [{**user.to_dict(), 'task_count': task_counts.get(user.id, 0)}
+        return [user.to_dict_with_task_count(task_counts)
                 for user in self.user_model.list_all(limit, offset)]
 
     def get(self, user_id, args):
@@ -45,8 +45,7 @@ class UserController:
         validate_name(name)
         validate_user_email(email)
         validate_password(password, f'Senha deve ter no mínimo {PASSWORD_MIN_LENGTH} caracteres')
-        if self.user_model.find_by_email(email):
-            raise ConflictError(EMAIL_TAKEN_MESSAGE)
+        self._ensure_email_free(email)
         validate_role(role)
         if role != DEFAULT_ROLE and not (actor and actor.is_admin):
             raise ForbiddenError('Somente administradores podem definir um role diferente de user')
@@ -65,9 +64,7 @@ class UserController:
             user.name = validate_name(data['name'])
         if 'email' in data:
             validate_user_email(data['email'])
-            existing = self.user_model.find_by_email(data['email'])
-            if existing and existing.id != user_id:
-                raise ConflictError(EMAIL_TAKEN_MESSAGE)
+            self._ensure_email_free(data['email'], except_id=user_id)
             user.email = data['email']
         if 'password' in data:
             validate_password(data['password'], 'Senha muito curta')
@@ -112,3 +109,8 @@ class UserController:
             'user': user.to_dict(),
             'token': self.token_signer.issue(user.id),
         }
+
+    def _ensure_email_free(self, email, except_id=None):
+        existing = self.user_model.find_by_email(email)
+        if existing and existing.id != except_id:
+            raise ConflictError(EMAIL_TAKEN_MESSAGE)

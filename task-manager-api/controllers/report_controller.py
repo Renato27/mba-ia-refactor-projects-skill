@@ -56,14 +56,14 @@ class ReportController:
                 'id': task.id,
                 'title': task.title,
                 'due_date': str(task.due_date),
-                'days_overdue': (now - task.due_date).days,
+                'days_overdue': task.days_overdue(now),
             } for task in self.task_model.overdue(limit, offset)],
         }
 
     def _recent_activity(self, since):
         return {
-            'tasks_created_last_7_days': self.task_model.count_created_since(since),
-            'tasks_completed_last_7_days': self.task_model.count_done_since(since),
+            f'tasks_created_last_{RECENT_ACTIVITY_DAYS}_days': self.task_model.count_created_since(since),
+            f'tasks_completed_last_{RECENT_ACTIVITY_DAYS}_days': self.task_model.count_done_since(since),
         }
 
     def _user_productivity(self, limit, offset):

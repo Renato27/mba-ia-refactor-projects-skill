@@ -7,7 +7,7 @@ def build_report_blueprint(controller, auth):
     bp = Blueprint('reports', __name__)
 
     @bp.route('/reports/summary', methods=['GET'])
-    @auth.required
+    @auth.manager_or_admin
     def summary_report():
         return jsonify(controller.summary(request.args)), HTTP_OK
 

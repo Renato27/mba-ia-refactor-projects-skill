@@ -1,4 +1,5 @@
 const sqlite3 = require('sqlite3');
+const logger = require('../utils/logger');
 
 const execRun = (conn, sql, params) => new Promise((resolve, reject) => {
     conn.run(sql, params, function (err) {
@@ -47,29 +48,32 @@ class Database {
                 await tx.run('COMMIT');
                 return value;
             } catch (err) {
-                await tx.run('ROLLBACK');
+                // O SQLite pode já ter desfeito a transação; o erro do ROLLBACK não pode esconder a causa original.
+                await tx.run('ROLLBACK').catch((rollbackErr) => logger.error(`Falha no ROLLBACK: ${rollbackErr.message}`));
                 throw err;
             }
         });
     }
 }
 
+// Idempotente: reiniciar com DATABASE_PATH em arquivo reaproveita o schema existente.
+// `users.id` usa AUTOINCREMENT para que o id de um usuário apagado nunca seja reatribuído (tokens antigos não valem para outro usuário).
 async function initSchema(db) {
     await db.run('PRAGMA foreign_keys = ON');
-    await db.run('CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT, email TEXT UNIQUE, password_hash TEXT)');
-    await db.run('CREATE TABLE courses (id INTEGER PRIMARY KEY, title TEXT, price REAL, active INTEGER)');
-    await db.run(`CREATE TABLE enrollments (
+    await db.run('CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, email TEXT UNIQUE, password_hash TEXT)');
+    await db.run('CREATE TABLE IF NOT EXISTS courses (id INTEGER PRIMARY KEY, title TEXT, price REAL, active INTEGER)');
+    await db.run(`CREATE TABLE IF NOT EXISTS enrollments (
         id INTEGER PRIMARY KEY,
         user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
         course_id INTEGER REFERENCES courses(id) ON DELETE CASCADE
     )`);
-    await db.run(`CREATE TABLE payments (
+    await db.run(`CREATE TABLE IF NOT EXISTS payments (
         id INTEGER PRIMARY KEY,
         enrollment_id INTEGER REFERENCES enrollments(id) ON DELETE CASCADE,
         amount REAL,
         status TEXT
     )`);
-    await db.run('CREATE TABLE audit_logs (id INTEGER PRIMARY KEY, action TEXT, created_at DATETIME)');
+    await db.run('CREATE TABLE IF NOT EXISTS audit_logs (id INTEGER PRIMARY KEY, action TEXT, created_at DATETIME)');
 }
 
 module.exports = { Database, initSchema };

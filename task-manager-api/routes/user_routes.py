@@ -8,7 +8,7 @@ def build_user_blueprint(controller, auth):
     bp = Blueprint('users', __name__)
 
     @bp.route('/users', methods=['GET'])
-    @auth.required
+    @auth.manager_or_admin
     def get_users():
         return jsonify(controller.list(request.args)), HTTP_OK
 

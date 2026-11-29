@@ -10,7 +10,7 @@ from validators.common import validate_text
 def validate_title(title):
     if not isinstance(title, str):
         raise ValidationError('Título inválido')
-    if len(title) < TITLE_MIN_LENGTH:
+    if len(title.strip()) < TITLE_MIN_LENGTH:
         raise ValidationError('Título muito curto')
     if len(title) > TITLE_MAX_LENGTH:
         raise ValidationError('Título muito longo')

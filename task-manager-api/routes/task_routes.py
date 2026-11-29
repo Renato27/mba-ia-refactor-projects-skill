@@ -10,12 +10,12 @@ def build_task_blueprint(controller, auth):
     @bp.route('/tasks', methods=['GET'])
     @auth.required
     def get_tasks():
-        return jsonify(controller.list(request.args)), HTTP_OK
+        return jsonify(controller.list(request.args, current_user())), HTTP_OK
 
     @bp.route('/tasks/<int:task_id>', methods=['GET'])
     @auth.required
     def get_task(task_id):
-        return jsonify(controller.get(task_id)), HTTP_OK
+        return jsonify(controller.get(task_id, current_user())), HTTP_OK
 
     @bp.route('/tasks', methods=['POST'])
     @auth.required
@@ -35,11 +35,11 @@ def build_task_blueprint(controller, auth):
     @bp.route('/tasks/search', methods=['GET'])
     @auth.required
     def search_tasks():
-        return jsonify(controller.search(request.args)), HTTP_OK
+        return jsonify(controller.search(request.args, current_user())), HTTP_OK
 
     @bp.route('/tasks/stats', methods=['GET'])
     @auth.required
     def task_stats():
-        return jsonify(controller.stats()), HTTP_OK
+        return jsonify(controller.stats(current_user())), HTTP_OK
 
     return bp

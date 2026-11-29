@@ -20,7 +20,7 @@ def validate_text(value, label, max_length, nullable=False, allow_empty=True):
     """A string up to `max_length` characters (None only when `nullable`, '' only when `allow_empty`)."""
     if value is None and nullable:
         return value
-    if not isinstance(value, str) or len(value) > max_length or (not value and not allow_empty):
+    if not isinstance(value, str) or len(value) > max_length or (not allow_empty and not value.strip()):
         raise ValidationError(f'{label} inválido')
     return value
 

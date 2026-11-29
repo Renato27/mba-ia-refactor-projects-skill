@@ -1,0 +1,57 @@
+Os 5 findings estão resolvidos, com uma exceção: a restrição de `GET /categories` ficou como você decidiu, legível por qualquer autenticado. Não fiz commit.
+
+Para validar, rodei 5 modos de autenticação (admin token, anônimo, Bearer de `joao`, `maria` e `pedro`), 52 chamadas cada, comparando HEAD com o código novo.
+
+- **Admin token, anônimo e Bearer admin (`joao`):** status e corpos idênticos ao baseline em todas as chamadas.
+- **`pedro` (manager):** nenhum status mudou. Os únicos corpos diferentes vêm da regra "task sem `user_id` vai para o criador".
+- **`maria` (usuário comum):** 4 diferenças de status, todas pela decisão do AP-12.
+
+Um teste extra confirmou as novas validações e regras de acesso, incluindo o bump de `updated_at` em PUT sem mudança.
+
+```
+================================
+PHASE 3: REFACTORING COMPLETE
+================================
+## New Project Structure
+task-manager-api/          (estrutura MVC mantida, sem arquivos novos ou removidos)
+├── app.py                 # lançador + create_app (composition root)
+├── config/                # Settings lidas do ambiente
+├── constants.py           # status, prioridades e headers definidos uma única vez
+├── database/              # db, init_db, commit_or_raise
+├── errors.py
+├── middlewares/           # auth (+ manager_or_admin, can_view_all), error_handler
+├── models/                # base (to_dict_with_task_count), task (visible_to, days_overdue, save), user (can_view_all)
+├── controllers/           # task (escopo por ator), user (_ensure_email_free), category, report
+├── routes/                # task, user, category, report, system
+├── validators/            # common, task, user, category
+├── utils/                 # pagination, tokens, dates, helpers
+└── seed.py
+
+## Findings Resolved
+- AP-12 Autorização nas leituras → admin e manager leem tudo. Usuário comum vê só as próprias tasks e as sem dono, em listagem, detalhe (403 para task alheia), busca e stats. `GET /users` e `GET /reports/summary` passaram a `auth.manager_or_admin`. Task criada por usuário comum sem `user_id` vai para o criador.
+- AP-15 Validação → nome e título só com espaços são rejeitados, e-mail exige domínio com ponto (`a@.` e `a@b` caem), `active` exige booleano (`strip()` na checagem de vazio).
+- AP-19 Responsabilidade fora do model → `updated_at` agora é atualizado em `Task.save` para tasks existentes, mantendo o bump em PUT sem mudança. O cálculo de atraso virou `Task.days_overdue`, ao lado de `is_overdue`.
+- AP-14 Duplicação → `to_dict_with_task_count` em `Persistable`, usado por usuários e categorias, e `_ensure_email_free` usado em `create` e `update`.
+- AP-22 Magic strings/numbers → status e prioridades definidos uma vez e derivados, `AUTHORIZATION_HEADER` como constante, chaves `tasks_*_last_N_days` geradas de `RECENT_ACTIVITY_DAYS` (mesmas chaves com N=7).
+- Mantidos como você decidiu: autenticação das rotas protegidas e migração do hash MD5 legado.
+
+## Intentional Behavior Changes
+- Usuário comum (Bearer): `GET /tasks`, `/tasks/search` e `/tasks/stats` só incluem tasks próprias e sem dono. `GET /tasks/<id>` de task alheia dá 403 (antes 200).
+- `GET /users` e `GET /reports/summary` dão 403 para usuário comum (antes 200). Manager e admin continuam com 200.
+- `POST /tasks` de usuário comum ou manager sem `user_id` (ou `null`) atribui a task ao criador (antes `user_id: null`). Admin e admin token mantêm `null`.
+- `PUT /tasks/<id>` com `user_id: null` por não-admin dá 403 (antes 200). Isso é um acréscimo meu: a task ficaria sem dono e só o admin poderia editá-la. Se preferir outra regra, é fácil trocar.
+- Validação mais estrita (400 onde antes era 200 ou 201): nome ou título só com espaços, e-mail sem domínio com ponto, `active` não booleano (por exemplo `1`).
+- Sem mudança para X-Admin-Token, anônimo e Bearer admin em requisições válidas.
+
+## Validation
+  ✓ Application boots without errors
+  ✓ All endpoints respond (52/52 por modo batem com o baseline em status para admin token, anônimo e Bearer admin e manager; as 4 diferenças de `maria` são as listadas acima)
+  ✓ Response bodies match baseline except intentional changes
+  ✓ Zero catalog anti-patterns remaining (re-scan feito, sem imports não usados, sem print, sem SQL fora de models)
+================================
+```
+
+- **Concorrência:** não rodei teste de concorrência. As transações não mudaram.
+- **Fora do escopo:** o `git status` mostra alterações em `ecommerce-api-legacy/` e `reports/logs/round-7/` que não fiz.
+- **README:** atualizei a seção de autenticação.
+- **Pendentes do audit:** limite de tentativas de login e verificação do `flask-cors==4.0.0` ficaram de fora.

@@ -1,0 +1,50 @@
+================================
+PHASE 1: PROJECT ANALYSIS
+================================
+Language:      Node.js / JavaScript (versão do Node não declarada; sem `engines`)
+Framework:     Express ^4.18.2 (declarado em package.json; `require('express')` em src/createApp.js)
+Dependencies:  sqlite3 ^5.1.6 (o resto vem de `node:crypto`, `node:util` e `node:http`)
+Domain:        LMS / e-commerce de cursos (User, Course, Enrollment, Payment, AuditLog)
+Architecture:  MVC em camadas (re-execução): config, database, models, controllers, services, validators, middlewares, routes, errorHandler central e composição de dependências em createApp
+Source files:  32 files analyzed (~769 lines)
+DB tables:     users, courses, enrollments, payments, audit_logs (SQLite, criadas no boot por `initSchema`; seed no boot)
+Entry point:   src/app.js, `npm start` (`node src/app.js`); porta 3000 (override por `PORT`), host 127.0.0.1
+Endpoints:     3 routes (POST /api/checkout, GET /api/admin/financial-report, DELETE /api/users/:id)
+================================
+
+================================
+ARCHITECTURE AUDIT REPORT
+================================
+Project: ecommerce-api-legacy
+Stack:   Node.js + Express 4.18
+Files:   32 analyzed | ~769 lines of code
+
+## Summary
+CRITICAL: 0 | HIGH: 2 | MEDIUM: 1 | LOW: 0
+Deprecated APIs: none found
+
+## Findings
+
+### [HIGH] Fake/forgeable auth tokens and missing authorization (AP-12)
+File: src/database/index.js:59, src/middlewares/auth.js:22-23, src/utils/token.js:7-10
+Description: O token assinado carrega só `<userId>.<exp>.<hmac>`, e `authenticate` aceita o token se `users.exists(userId)` for verdadeiro. A tabela `users` é criada com `id INTEGER PRIMARY KEY` sem `AUTOINCREMENT`, então o SQLite pode reaproveitar o id do maior rowid depois de um DELETE.
+Impact: Se o último usuário (id N) é apagado em `DELETE /api/users/:id` e um novo cadastro recebe o id N, o token antigo do usuário apagado passa a autenticar como o novo usuário até expirar (`tokenTtlSeconds`, 3600 s por padrão). Ele consegue apagar a conta alheia (`requireSelfOrAdmin`). O reaproveitamento de rowid segue a documentação do SQLite sobre AUTOINCREMENT, que não reconsultei nesta sessão. Phase 3 deve cobri-lo com um teste contra o SQLite real.
+Recommendation: Impedir o reuso de id (`INTEGER PRIMARY KEY AUTOINCREMENT`) e/ou amarrar o token a um atributo imutável do usuário, como parte do hash da senha ou uma versão de sessão, verificado em `authenticate` (T-06, T-04).
+
+### [HIGH] Non-atomic multi-step writes (AP-10)
+File: src/database/index.js:57-73, src/database/seed.js:10-25, src/config/index.js:25, src/app.js:9-11, src/app.js:26-29
+Description: `initSchema` usa `CREATE TABLE` sem `IF NOT EXISTS`, e `seedDemoData` faz de 3 a 5 `INSERT` (cursos, usuário, matrícula, pagamento) sem transação nem checagem de existência. `DATABASE_PATH` aceita um arquivo, mas só `:memory:` funciona: no segundo boot com um arquivo, `CREATE TABLE users` falha (tabela já existe) e `main().catch` encerra o processo com código 1. A falha no meio do seed deixa dados parciais, como curso sem usuário demo ou matrícula sem pagamento. A conclusão vem da leitura do código; não executei o app, pois a fase é somente leitura.
+Impact: Persistir o banco em arquivo torna a aplicação impossível de reiniciar, e uma falha parcial no boot deixa o seed incompleto.
+Recommendation: Criar o schema com `CREATE TABLE IF NOT EXISTS`, rodar o seed dentro de `db.transaction` e torná-lo idempotente (só semear quando `courses`/`users` estiverem vazios ou por `INSERT OR IGNORE`), preservando o auto-create e o seed no boot (T-09).
+
+### [MEDIUM] Broad exception handling / swallowed errors (AP-16)
+File: src/database/index.js:45-52
+Description: No `catch` de `transaction`, `await tx.run('ROLLBACK')` roda antes de `throw err`. Se o `ROLLBACK` falhar, por exemplo quando o SQLite já desfez a transação sozinho após um erro grave (a documentação do `ROLLBACK` no SQLite não foi reconsultada), o erro do `ROLLBACK` substitui o `err` original.
+Impact: A causa raiz some. O controller e o logger registram "cannot rollback" no lugar da falha real, e o diagnóstico fica enganoso.
+Recommendation: Envolver o `ROLLBACK` em try/catch próprio, registrar a falha dele e relançar sempre o erro original (T-07).
+
+================================
+Total: 3 findings
+================================
+
+Phase 2 complete. Proceed with refactoring (Phase 3)? [y/n]

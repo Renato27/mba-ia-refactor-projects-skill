@@ -23,6 +23,6 @@ def validate_role(role):
 
 
 def validate_active(active):
-    if active not in (True, False):
+    if not isinstance(active, bool):
         raise ValidationError('Campo active inválido')
     return active

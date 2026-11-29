@@ -2,7 +2,6 @@ import logging
 
 from constants import DEFAULT_PRIORITY, DEFAULT_STATUS, DELETE_ERROR_MESSAGE, STATUS_DONE, UPDATE_ERROR_MESSAGE
 from errors import ForbiddenError, ValidationError
-from utils.dates import utcnow
 from utils.helpers import calculate_percentage
 from validators.common import coerce_id, require_payload
 from validators.task_validator import (normalize_tags, parse_due_date, parse_optional_int,
@@ -19,12 +18,16 @@ class TaskController:
         self.category_model = category_model
         self.paginator = paginator
 
-    def list(self, args):
+    def list(self, args, actor):
         limit, offset = self.paginator.parse(args)
-        return [task.to_list_dict() for task in self.task_model.list_with_relations(limit, offset)]
+        found = self.task_model.list_with_relations(limit, offset, self._viewer_id(actor))
+        return [task.to_list_dict() for task in found]
 
-    def get(self, task_id):
-        return self.task_model.find_or_raise(task_id).to_dict(with_overdue=True)
+    def get(self, task_id, actor):
+        task = self.task_model.find_or_raise(task_id)
+        if not actor.can_view_all and task.user_id not in (None, actor.id):
+            raise ForbiddenError('Acesso negado a task de outro usuário')
+        return task.to_dict(with_overdue=True)
 
     def create(self, data, actor):
         require_payload(data)
@@ -36,6 +39,8 @@ class TaskController:
         status = validate_status(data.get('status', DEFAULT_STATUS))
         priority = validate_priority(data.get('priority', DEFAULT_PRIORITY))
         user_id = self._existing_id(self.user_model, data.get('user_id'))
+        if user_id is None and not actor.is_admin:
+            user_id = actor.id  # an ordinary user's task never ends up without an owner
         category_id = self._existing_id(self.category_model, data.get('category_id'))
         self._authorize_assignee(user_id, actor)
 
@@ -75,7 +80,6 @@ class TaskController:
                              if data['due_date'] else None)
         if 'tags' in data:
             task.tags = normalize_tags(data['tags'])
-        task.updated_at = utcnow()  # the only place that bumps it: every task update goes through here
 
         task.save(UPDATE_ERROR_MESSAGE)
         log.info('Task atualizada: %s', task.id)
@@ -88,22 +92,29 @@ class TaskController:
         log.info('Task deletada: %s', task_id)
         return {'message': 'Task deletada com sucesso'}
 
-    def search(self, args):
+    def search(self, args, actor):
         priority = parse_optional_int(args, 'priority', 'Prioridade inválida')
         user_id = parse_optional_int(args, 'user_id', 'Usuário inválido')
         limit, offset = self.paginator.parse(args)
-        found = self.task_model.search(args.get('q', ''), args.get('status', ''), priority, user_id, limit, offset)
+        found = self.task_model.search(args.get('q', ''), args.get('status', ''), priority, user_id, limit, offset,
+                                       self._viewer_id(actor))
         return [task.to_dict() for task in found]
 
-    def stats(self):
-        total = self.task_model.count()
-        by_status = self.task_model.status_counts()
+    def stats(self, actor):
+        viewer_id = self._viewer_id(actor)
+        total = self.task_model.count(viewer_id)
+        by_status = self.task_model.status_counts(viewer_id=viewer_id)
         return {
             'total': total,
             **by_status,
-            'overdue': self.task_model.count_overdue(),
+            'overdue': self.task_model.count_overdue(viewer_id=viewer_id),
             'completion_rate': calculate_percentage(by_status[STATUS_DONE], total),
         }
+
+    @staticmethod
+    def _viewer_id(actor):
+        """None means "sees every task" (admin, manager); otherwise the user whose tasks are visible."""
+        return None if actor.can_view_all else actor.id
 
     @staticmethod
     def _existing_id(model, value):
@@ -121,5 +132,5 @@ class TaskController:
 
     @staticmethod
     def _authorize_assignee(user_id, actor):
-        if not actor.is_admin and user_id is not None and user_id != actor.id:
+        if not actor.is_admin and user_id != actor.id:
             raise ForbiddenError('Acesso negado: só é possível atribuir tasks a si mesmo')

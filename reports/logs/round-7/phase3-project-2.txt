@@ -1,0 +1,42 @@
+================================
+PHASE 3: REFACTORING COMPLETE
+================================
+## New Project Structure
+A estrutura MVC já existia e foi mantida. Mudaram 3 arquivos e entrou 1 pasta nova:
+```
+ecommerce-api-legacy/
+├── package.json                  # + script "test" (node --test, sem dependência nova)
+├── src/
+│   ├── app.js, createApp.js      # sem mudança (entry point e composição)
+│   ├── config/ constants.js errors.js
+│   ├── database/
+│   │   ├── index.js              # schema idempotente, users com AUTOINCREMENT, ROLLBACK seguro
+│   │   └── seed.js               # seed transacional e idempotente
+│   ├── models/ controllers/ services/ validators/ middlewares/ routes/ utils/   # sem mudança
+└── test/database.test.js         # 5 testes com node:test contra o SQLite real
+```
+
+## Findings Resolved
+- Fake/forgeable auth tokens (AP-12, HIGH): `users.id` agora é `INTEGER PRIMARY KEY AUTOINCREMENT`, então o id de um usuário apagado nunca é reatribuído e o token antigo não vale para outro usuário. Medi o reuso de id no schema original com o `sqlite3` real (novo id = 1 depois de apagar o 1), e um teste cobre a correção. Não reconsultei a página do SQLite sobre AUTOINCREMENT nesta sessão. A conclusão se apoia na medição e no teste (T-06, T-04).
+- Non-atomic multi-step writes (AP-10, HIGH): `CREATE TABLE IF NOT EXISTS` em todas as tabelas, e o seed roda numa única `db.transaction` e só insere o que falta. Testes provam três coisas: o segundo boot com `DATABASE_PATH` em arquivo funciona sem duplicar nada, um seed que falha no meio não deixa linhas, e o seed sem senha cria só os cursos. Também reiniciei o app real duas vezes com o mesmo arquivo (T-09).
+- Broad exception handling / swallowed errors (AP-16, MEDIUM): `ROLLBACK` ganhou tratamento próprio, e a falha dele é logada e não substitui o erro original. Um teste força o `ROLLBACK` a falhar e confirma que o erro original chega ao chamador (T-07).
+- Decisões do dono mantidas: a autenticação das rotas protegidas continua igual. A migração de MD5 que o README cita é do task-manager-api, e este projeto não tem hash MD5, então não havia nada a manter nem a reverter aqui.
+- Nada ficou sem resolver.
+
+## Intentional Behavior Changes
+- Nenhuma mudança de rota, status ou corpo. As comparações com a baseline do HEAD deram diff vazio em status e corpos.
+- Mudança só de infraestrutura: o schema aceita um banco existente e `users.id` não é mais reaproveitado. O padrão `:memory:` se comporta como antes.
+
+## Validation
+  ✓ Application boots without errors (log sem Error/Traceback/Deprecation. Boot repetido com `DATABASE_PATH` em arquivo também passou)
+  ✓ All endpoints respond (15/15 casos com `X-Admin-Token` e 15/15 anônimos batem com o status da baseline. Bearer: 5/5, incluindo próprio recurso 200, recurso alheio 403, token inválido 403)
+  ✓ Response bodies match baseline except intentional changes (diff vazio com `X-Admin-Token` e anônimo, tokens normalizados)
+  ✓ Zero catalog anti-patterns remaining (re-scan: sem `console.*`, sem hash fraco, sem SQL fora de `models/` e `database/`. As senhas de dev em `config/index.js` são fixtures gated por produção, já resolvidas)
+================================
+
+Rodei também 20 checkouts simultâneos: 20 matrículas e receita de 9940 (20 × 497), então o mutex da conexão única segura. Os 5 testes do `npm test` passam. A validação rodou com `node src/app.js`, o mesmo comando do `npm start`. Todos os processos de teste foram encerrados por PID e a pasta temporária foi removida.
+
+Avisos:
+- O `git status` do projeto mostra só `package.json`, `src/database/index.js`, `src/database/seed.js` e `test/`. Não commitei nada.
+- `task-manager-api/constants.py` aparece modificado e não foi por mim. Não toquei nele.
+- `reports/logs/round-7/` está sem rastreio e também não é meu.

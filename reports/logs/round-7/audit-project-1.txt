@@ -1,0 +1,50 @@
+================================
+PHASE 1: PROJECT ANALYSIS
+================================
+Language:      Python (versão não declarada; o `.venv` local usa 3.14)
+Framework:     Flask 3.1.1 (`flask==3.1.1`; confirmado por `Flask(__name__)`, `Blueprint`)
+Dependencies:  flask-cors 5.0.1; werkzeug e itsdangerous (transitivos do Flask, usados direto); sqlite3 (stdlib)
+Domain:        E-commerce (Produto, Usuário, Pedido, ItemPedido)
+Architecture:  Layered MVC (views → controllers → models → database; config, middlewares, validators, errors; app factory `create_app`)
+Source files:  38 files analyzed (~1218 lines)
+DB tables:     produtos, usuarios, pedidos, itens_pedido (SQLite `loja.db`, criado e populado no boot)
+Entry point:   app.py, `python app.py` (127.0.0.1:5000, `PORT` sobrescreve)
+Endpoints:     19 routes
+               GET /, GET /health, POST /admin/reset-db, POST /admin/query,
+               GET /produtos, GET /produtos/busca, GET /produtos/<id>, POST /produtos, PUT /produtos/<id>, DELETE /produtos/<id>,
+               GET /usuarios, GET /usuarios/<id>, POST /usuarios, POST /login,
+               POST /pedidos, GET /pedidos, GET /pedidos/usuario/<id>, PUT /pedidos/<id>/status, GET /relatorios/vendas
+================================
+
+Nota: li os 38 arquivos inteiros, porque o grafo exclui esta árvore e eu não usei o grafo aqui. Rodei os sinais do catálogo com Grep, já que o Bash está negado neste modo.
+
+As ocorrências abaixo viraram falso positivo depois da leitura, e por isso não entram como achados:
+- **SQL montado por f-string ou concatenação:** `schema.py:11,19,25` e os f-strings de `models/*` só interpolam constantes e placeholders `?`. Nenhum valor vem da requisição.
+- **Senhas demo:** `constants.py:28-30` só são usadas fora de produção.
+- **SQL arbitrário:** `/admin/query` exige o token de admin.
+- **Hash legado:** `verify_password` aceita o valor legado só para migrá-lo para scrypt.
+
+Dois comportamentos preservados do contrato original ficaram fora do relatório, porque não são problemas do catálogo e o contrato manda mantê-los:
+- **Filtro de preço:** `preco_min=0` e `preco_max=0` são ignorados em `models/product_model.py:57,60`.
+- **Status de pedido:** a transição não é restringida (`controllers/order_controller.py:30-35`).
+
+================================
+ARCHITECTURE AUDIT REPORT
+================================
+Project: code-smells-project
+Stack:   Python + Flask 3.1.1
+Files:   38 analyzed | ~1218 lines of code
+
+## Summary
+CRITICAL: 0 | HIGH: 0 | MEDIUM: 0 | LOW: 0
+Deprecated APIs: none found
+
+## Findings
+
+Nenhum achado real após a varredura de todas as 25 entradas do catálogo contra todos os arquivos.
+
+================================
+Total: 0 findings
+================================
+
+Phase 2 complete. Proceed with refactoring (Phase 3)? [y/n]

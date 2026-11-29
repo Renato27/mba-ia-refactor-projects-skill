@@ -2,7 +2,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.hybrid import hybrid_method
 from sqlalchemy.orm import joinedload
 
-from constants import (CLOSED_STATUSES, DEFAULT_PRIORITY, DEFAULT_STATUS, STATUS_DONE, STATUS_MAX_LENGTH,
+from constants import (CLOSED_STATUSES, CONFLICT_MESSAGE, DEFAULT_PRIORITY, DEFAULT_STATUS, STATUS_DONE, STATUS_MAX_LENGTH,
                        TAGS_MAX_LENGTH, TASK_STATUSES, TITLE_MAX_LENGTH)
 from database import db
 from models.base import Persistable
@@ -36,13 +36,24 @@ class Task(Persistable, db.Model):
     # ---- queries -------------------------------------------------------
 
     @classmethod
-    def list_with_relations(cls, limit=None, offset=None):
-        stmt = select(cls).options(joinedload(cls.user), joinedload(cls.category))
+    def visible_to(cls, stmt, viewer_id):
+        """Restrict `stmt` to what an ordinary user sees: own tasks and tasks without an owner (None: no limit)."""
+        if viewer_id is None:
+            return stmt
+        return stmt.where(db.or_(cls.user_id == viewer_id, cls.user_id.is_(None)))
+
+    @classmethod
+    def count(cls, viewer_id=None):
+        return db.session.scalar(cls.visible_to(select(func.count()).select_from(cls), viewer_id))
+
+    @classmethod
+    def list_with_relations(cls, limit=None, offset=None, viewer_id=None):
+        stmt = cls.visible_to(select(cls).options(joinedload(cls.user), joinedload(cls.category)), viewer_id)
         return db.session.scalars(cls.ordered_page(stmt, limit, offset)).unique().all()
 
     @classmethod
-    def search(cls, text, status, priority, user_id, limit=None, offset=None):
-        stmt = select(cls)
+    def search(cls, text, status, priority, user_id, limit=None, offset=None, viewer_id=None):
+        stmt = cls.visible_to(select(cls), viewer_id)
         if text:
             stmt = stmt.where(db.or_(cls.title.like(f'%{text}%'), cls.description.like(f'%{text}%')))
         if status:
@@ -59,9 +70,9 @@ class Task(Persistable, db.Model):
         return db.session.scalars(cls.ordered_page(stmt, limit, offset)).all()
 
     @classmethod
-    def count_by(cls, column, user_id=None):
-        """Map of column value to task count (a single GROUP BY query), optionally for one user."""
-        stmt = select(column, func.count()).group_by(column)
+    def count_by(cls, column, user_id=None, viewer_id=None):
+        """Map of column value to task count (a single GROUP BY query), optionally for one user or one viewer."""
+        stmt = cls.visible_to(select(column, func.count()).group_by(column), viewer_id)
         if user_id is not None:
             stmt = stmt.where(cls.user_id == user_id)
         return dict(db.session.execute(stmt).all())
@@ -79,9 +90,9 @@ class Task(Persistable, db.Model):
         return cls.count_by(cls.priority)
 
     @classmethod
-    def status_counts(cls, user_id=None):
-        """Task count for every known status (zero when absent), optionally for one user."""
-        counts = cls.count_by(cls.status, user_id)
+    def status_counts(cls, user_id=None, viewer_id=None):
+        """Task count for every known status (zero when absent), optionally for one user or one viewer."""
+        counts = cls.count_by(cls.status, user_id, viewer_id)
         return {status: counts.get(status, 0) for status in TASK_STATUSES}
 
     @classmethod
@@ -105,8 +116,8 @@ class Task(Persistable, db.Model):
         return db.session.scalars(cls.ordered_page(stmt, limit, offset)).all()
 
     @classmethod
-    def count_overdue(cls, user_id=None):
-        stmt = select(func.count()).select_from(cls).where(cls.is_overdue(utcnow()))
+    def count_overdue(cls, user_id=None, viewer_id=None):
+        stmt = cls.visible_to(select(func.count()).select_from(cls).where(cls.is_overdue(utcnow())), viewer_id)
         if user_id is not None:
             stmt = stmt.where(cls.user_id == user_id)
         return db.session.scalar(stmt)
@@ -131,6 +142,14 @@ class Task(Persistable, db.Model):
     @is_overdue.expression
     def is_overdue(cls, now):
         return db.and_(cls.due_date < now, cls.status.notin_(CLOSED_STATUSES))
+
+    def days_overdue(self, now):
+        return (now - self.due_date).days
+
+    def save(self, error_message, conflict_message=CONFLICT_MESSAGE):
+        if self.id is not None:  # every save of an existing task bumps updated_at
+            self.updated_at = utcnow()
+        super().save(error_message, conflict_message)
 
     def to_dict(self, with_overdue=False):
         data = {

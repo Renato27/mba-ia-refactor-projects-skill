@@ -22,5 +22,7 @@ Só `GET /`, `GET /health`, `POST /login` e `POST /users` são públicas. As dem
 
 - `PUT /users/<id>`, `DELETE /users/<id>` e `DELETE /categories/<id>` são só para administrador.
 - `GET /users/<id>`, `GET /users/<id>/tasks` e `GET /reports/user/<id>` valem para o próprio usuário ou administrador.
+- `GET /users` e `GET /reports/summary` são só para administrador e gerente (`manager`). Administrador e gerente leem todas as tasks. Usuário comum lê (listagem, detalhe, busca e estatísticas) apenas as próprias tasks e as sem dono. `GET /categories` vale para qualquer autenticado.
+- Uma task criada por usuário comum sem `user_id` é atribuída a quem criou. Usuário comum também não pode remover o dono de uma task (`user_id: null`), pois ela ficaria sem ninguém que a edite.
 - Um usuário comum só altera, apaga ou atribui tasks a si mesmo, e só um administrador cria usuários com `role` diferente de `user`.
 - Listagens aceitam `page` e `limit`; sem `limit` valem `DEFAULT_PAGE_SIZE` itens e `limit` é limitado a `MAX_PAGE_SIZE`.
