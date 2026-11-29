@@ -137,8 +137,6 @@ Conferi com grep que nenhuma regra usa nome destes projetos (`produtos`, `AppMan
 | O handler genérico do Flask transformava 404 em 500 | O exemplo do playbook deixa `HTTPException` passar antes do handler genérico. |
 | Na 1ª execução a skill deixou pendências (autorização, integridade, paginação, CORS, lock de transação) porque o contrato dizia para preservar tudo | Reescrevi o contrato: preservar o comportamento das requisições válidas, resolver todo finding e tratar senhas de seed como fixture de desenvolvimento. Rodei a skill de novo nos três projetos. |
 
-Fiz o P1 primeiro, ajustei as referências com o que aprendi e só depois copiei a skill para P2 e P3.
-
 ## C) Resultados
 
 ### Relatórios da Fase 2
@@ -153,24 +151,11 @@ Execução sobre o código original:
 
 A skill encontrou todos os itens da minha análise manual: 14 de 14 no P1, 13 de 13 no P2 e 14 de 14 no P3. Às vezes com outro agrupamento; por exemplo, o meu "sem separação de camadas" do P1 virou AP-07 e AP-19 no relatório dela.
 
-Depois rodei a skill de novo sobre o código já refatorado, para ver o que tinha sobrado. Cada rodada foi uma Fase 2 somente leitura seguida da Fase 3 de correção. As colunas P1, P2 e P3 são o número de findings que a auditoria de cada rodada reportou:
+Depois rodei a skill mais 8 vezes sobre o código já refatorado (Fase 2 seguida da Fase 3) até as auditorias só apontarem detalhes menores. Os relatórios de cada rodada estão em `reports/audit-project-N.md` e as saídas em `reports/logs/`.
 
-| Rodada | P1 | P2 | P3 | O que apareceu |
-|---|---|---|---|---|
-| 2ª (`reports/logs/iteration-2/`) | 14 | 8 | 14 | pendências da 1ª: autorização, integridade, paginação, CORS, lock de transação, senhas de seed |
-| 3ª (`reports/logs/final-audit/run-project-N-*`) | 4 | 4 | 5 | só MEDIUM e LOW: validação, duplicação, números mágicos |
-| 4ª (`reports/logs/final-audit/closing-*`) | 5 | 2 | 5 | detalhes: seed sem transação, e-mail sem `UNIQUE`, limites de inteiro |
-| 5ª (`reports/logs/round-5/`) | 6 | 2 | 3 | `SECRET_KEY` obrigatória em produção, `.env.example` sem token de exemplo, seed criando a própria app |
-| 6ª (`reports/logs/round-6/`) | 5 | 1 | 6 | parâmetros de SQL (com hash de senha) no log de erro, debug bloqueado em produção, validações menores |
-| 7ª (`reports/logs/round-7/`) | 0 | 3 | 5 | id de usuário reaproveitável no token e seed não idempotente (P2), leitura sem checagem de dono (P3) |
-| 8ª (`reports/logs/round-8/`) | não rodou (já zerado) | 2 | 3 | hash de senha calculado com a transação aberta (P2), duplicação e constantes (P3) |
-| 9ª (`reports/logs/round-9/`) | não rodou | 3 | 2 | checkout sem limite de tentativas de senha e cobrança fora da transação (P2), validação e duplicação (P3) |
-
-A partir da 3ª rodada não houve mais CRITICAL, e todos os findings de todas as rodadas foram corrigidos, exceto os três itens do P2 que ficaram abertos de propósito e a migração de MD5 do P3 que mantive, ambos descritos abaixo. Parei na 9ª porque cada nova auditoria passou a apontar detalhes cada vez menores, e não problemas que tinham ficado para trás. O estado validado no fim está em `reports/logs/round-9/` (smoke com token admin e anônimo, concorrência do P2 e re-scan), além do `npm test` do ecommerce-api-legacy com 12 de 12 testes passando.
+A partir da 3ª rodada não houve mais CRITICAL, e todos os findings foram corrigidos, exceto os três itens do P2 que ficaram abertos de propósito e a migração de MD5 do P3 que mantive, ambos descritos abaixo. O estado validado no fim está em `reports/logs/round-9/` (smoke com token admin e anônimo, concorrência do P2 e re-scan), além do `npm test` do ecommerce-api-legacy com 12 de 12 testes passando.
 
 Meu re-scan final (`validation/catalog_scan.sh`, saída em `reports/logs/final-audit/catalog-scan.txt`) procura os sinais principais do catálogo e no P1 não acha nada; no P2 só aparecem 3 funções auxiliares em `test/*.test.js` que montam `SELECT COUNT(*)` com nomes de tabela fixos do próprio teste, sem dado de requisição. No P3 sobra um `hashlib.md5`, em `models/user.py`, que eu mantive de propósito. Os usuários de bancos antigos tinham hash MD5; no boot esse hash é embrulhado num hash werkzeug com salt (`md5+scrypt:...`). No login, o MD5 da senha digitada é conferido contra esse hash forte e a senha é regravada no formato novo. Tirar o MD5 impediria esses usuários de entrar.
-
-Os relatórios de todas as rodadas estão em `reports/audit-project-N.md`: primeiro a auditoria do código original, depois as seguintes.
 
 ### Mudanças de contrato
 
@@ -279,8 +264,6 @@ Boot do P2 refatorado (`PORT=3101 npm start`); antes o log mostrava o número in
 [INFO] Processando cartão final 4444
 ```
 
-Com o header `X-Admin-Token`, as requisições do smoke dão o mesmo status e o mesmo corpo do original, exceto pelas correções de segurança (ver "Mudanças de contrato").
-
 ### Comportamento em cada stack
 
 No P1, um monólito Flask, a skill criou a estrutura inteira. Como não havia `routes/`, chamou a camada de view de `views/`, e passou os models para os controllers dentro do `create_app()`.
@@ -313,15 +296,7 @@ cd ../ecommerce-api-legacy && claude "/refactor-arch"
 cd ../task-manager-api && claude "/refactor-arch"
 ```
 
-Eu rodei em modo headless, com as Fases 1 e 2 limitadas a ferramentas de leitura, e confirmei a Fase 3 na mesma sessão:
-
-```bash
-cd code-smells-project
-claude -p "/refactor-arch" --model sonnet --permission-mode dontAsk \
-  --allowedTools "Read,Grep,Glob,Bash(grep *),Bash(find *),Bash(wc *),Bash(ls *),Bash(cat *),Bash(sed -n *),Bash(head *),Bash(xargs *)" \
-  --output-format json > fase1-2.json
-claude -p "y" --resume "$(jq -r .session_id fase1-2.json)" --model sonnet --permission-mode auto
-```
+Eu rodei em modo headless (`claude -p`), com as Fases 1 e 2 limitadas a ferramentas de leitura, e respondi `y` retomando a mesma sessão.
 
 ### Validar
 
