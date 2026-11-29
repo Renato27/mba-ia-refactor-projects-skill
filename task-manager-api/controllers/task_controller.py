@@ -1,6 +1,7 @@
 import logging
 
-from constants import DEFAULT_PRIORITY, DEFAULT_STATUS, DELETE_ERROR_MESSAGE, STATUS_DONE, UPDATE_ERROR_MESSAGE
+from constants import (DEFAULT_PRIORITY, DEFAULT_STATUS, DELETE_ERROR_MESSAGE, STATUS_DONE, TASK_FORBIDDEN_MESSAGE,
+                       UPDATE_ERROR_MESSAGE)
 from errors import ForbiddenError, ValidationError
 from utils.helpers import calculate_percentage
 from validators.common import coerce_id, require_payload
@@ -26,7 +27,7 @@ class TaskController:
     def get(self, task_id, actor):
         task = self.task_model.find_or_raise(task_id)
         if not actor.can_view_all and task.user_id not in (None, actor.id):
-            raise ForbiddenError('Acesso negado a task de outro usuário')
+            raise ForbiddenError(TASK_FORBIDDEN_MESSAGE)
         return task.to_dict(with_overdue=True)
 
     def create(self, data, actor):
@@ -102,7 +103,7 @@ class TaskController:
 
     def stats(self, actor):
         viewer_id = self._viewer_id(actor)
-        total = self.task_model.count(viewer_id)
+        total = self.task_model.count_visible_to(viewer_id)
         by_status = self.task_model.status_counts(viewer_id=viewer_id)
         return {
             'total': total,
@@ -128,7 +129,7 @@ class TaskController:
     @staticmethod
     def _authorize_owner(task, actor):
         if not actor.is_admin and task.user_id != actor.id:
-            raise ForbiddenError('Acesso negado a task de outro usuário')
+            raise ForbiddenError(TASK_FORBIDDEN_MESSAGE)
 
     @staticmethod
     def _authorize_assignee(user_id, actor):

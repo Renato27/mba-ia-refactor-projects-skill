@@ -43,7 +43,7 @@ class Task(Persistable, db.Model):
         return stmt.where(db.or_(cls.user_id == viewer_id, cls.user_id.is_(None)))
 
     @classmethod
-    def count(cls, viewer_id=None):
+    def count_visible_to(cls, viewer_id):
         return db.session.scalar(cls.visible_to(select(func.count()).select_from(cls), viewer_id))
 
     @classmethod
@@ -70,9 +70,11 @@ class Task(Persistable, db.Model):
         return db.session.scalars(cls.ordered_page(stmt, limit, offset)).all()
 
     @classmethod
-    def count_by(cls, column, user_id=None, viewer_id=None):
-        """Map of column value to task count (a single GROUP BY query), optionally for one user or one viewer."""
+    def count_by(cls, column, user_id=None, viewer_id=None, status=None):
+        """Map of column value to task count (a single GROUP BY query), optionally for one user, viewer or status."""
         stmt = cls.visible_to(select(column, func.count()).group_by(column), viewer_id)
+        if status is not None:
+            stmt = stmt.where(cls.status == status)
         if user_id is not None:
             stmt = stmt.where(cls.user_id == user_id)
         return dict(db.session.execute(stmt).all())
@@ -106,18 +108,20 @@ class Task(Persistable, db.Model):
 
     @classmethod
     def count_done_by_user(cls):
-        rows = db.session.execute(
-            select(cls.user_id, func.count()).where(cls.status == STATUS_DONE).group_by(cls.user_id)).all()
-        return dict(rows)
+        return cls.count_by(cls.user_id, status=STATUS_DONE)
+
+    @classmethod
+    def _overdue_clause(cls):
+        return cls.is_overdue(utcnow())
 
     @classmethod
     def overdue(cls, limit, offset):
-        stmt = select(cls).where(cls.is_overdue(utcnow()))
+        stmt = select(cls).where(cls._overdue_clause())
         return db.session.scalars(cls.ordered_page(stmt, limit, offset)).all()
 
     @classmethod
     def count_overdue(cls, user_id=None, viewer_id=None):
-        stmt = cls.visible_to(select(func.count()).select_from(cls).where(cls.is_overdue(utcnow())), viewer_id)
+        stmt = cls.visible_to(select(func.count()).select_from(cls).where(cls._overdue_clause()), viewer_id)
         if user_id is not None:
             stmt = stmt.where(cls.user_id == user_id)
         return db.session.scalar(stmt)

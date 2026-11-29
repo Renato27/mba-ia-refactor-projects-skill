@@ -1,0 +1,52 @@
+200 GET /
+{"message":"Task Manager API","version":"1.0"}
+200 GET /health
+{"status":"ok","timestamp":"2026-11-29 13:33:42.733169"}
+401 GET /tasks
+{"error":"Autentica\u00e7\u00e3o necess\u00e1ria"}
+401 GET /tasks/1
+{"error":"Autentica\u00e7\u00e3o necess\u00e1ria"}
+401 GET /tasks/999
+{"error":"Autentica\u00e7\u00e3o necess\u00e1ria"}
+401 GET /tasks/search?q=login
+{"error":"Autentica\u00e7\u00e3o necess\u00e1ria"}
+401 GET /tasks/stats
+{"error":"Autentica\u00e7\u00e3o necess\u00e1ria"}
+401 POST /tasks
+{"error":"Autentica\u00e7\u00e3o necess\u00e1ria"}
+401 POST /tasks
+{"error":"Autentica\u00e7\u00e3o necess\u00e1ria"}
+401 PUT /tasks/11
+{"error":"Autentica\u00e7\u00e3o necess\u00e1ria"}
+401 DELETE /tasks/11
+{"error":"Autentica\u00e7\u00e3o necess\u00e1ria"}
+401 GET /users
+{"error":"Autentica\u00e7\u00e3o necess\u00e1ria"}
+401 GET /users/1
+{"error":"Autentica\u00e7\u00e3o necess\u00e1ria"}
+201 POST /users
+{"active":true,"created_at":"2026-11-29 12:33:42.929384","email":"z@z.com","id":4,"name":"Z","role":"user"}
+409 POST /users
+{"error":"Email j\u00e1 cadastrado"}
+401 PUT /users/4
+{"error":"Autentica\u00e7\u00e3o necess\u00e1ria"}
+401 GET /users/1/tasks
+{"error":"Autentica\u00e7\u00e3o necess\u00e1ria"}
+200 POST /login
+{"message":"Login realizado com sucesso","token":"eyJ1c2VyX2lkIjoxfQ.awwbpw.vwW1Vyuc1bI-RfbaV_ETwCz4jyI","user":{"active":true,"created_at":"2026-11-29 12:33:42.086940","email":"joao@email.com","id":1,"name":"Jo\u00e3o Silva","role":"admin"}}
+401 POST /login
+{"error":"Credenciais inv\u00e1lidas"}
+401 DELETE /users/4
+{"error":"Autentica\u00e7\u00e3o necess\u00e1ria"}
+401 GET /reports/summary
+{"error":"Autentica\u00e7\u00e3o necess\u00e1ria"}
+401 GET /reports/user/1
+{"error":"Autentica\u00e7\u00e3o necess\u00e1ria"}
+401 GET /categories
+{"error":"Autentica\u00e7\u00e3o necess\u00e1ria"}
+401 POST /categories
+{"error":"Autentica\u00e7\u00e3o necess\u00e1ria"}
+401 PUT /categories/5
+{"error":"Autentica\u00e7\u00e3o necess\u00e1ria"}
+401 DELETE /categories/5
+{"error":"Autentica\u00e7\u00e3o necess\u00e1ria"}

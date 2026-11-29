@@ -33,9 +33,10 @@ class CheckoutController {
     async enroll({ existingUserId, name, email, password, course, status }) {
         let stage = ERROR_MESSAGES.ENROLLMENT;
         try {
+            const passwordHash = existingUserId ? null : await this.userService.hashNewPassword(password);
             return await this.runInTransaction(async (tx) => {
                 const userId = existingUserId
-                    ?? await this.userService.register({ name, email, password }, tx);
+                    ?? await this.userService.register({ name, email, password, passwordHash }, tx);
                 const enrollmentId = await this.enrollments.create(userId, course.id, tx);
                 stage = ERROR_MESSAGES.PAYMENT;
                 await this.payments.create(enrollmentId, course.price, status, tx);

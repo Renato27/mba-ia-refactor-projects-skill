@@ -1,7 +1,7 @@
-from constants import DEFAULT_CATEGORY_COLOR, DELETE_ERROR_MESSAGE, NAME_REQUIRED_MESSAGE, UPDATE_ERROR_MESSAGE
-from errors import ValidationError
+from constants import DEFAULT_CATEGORY_COLOR, DELETE_ERROR_MESSAGE, UPDATE_ERROR_MESSAGE
 from validators.category_validator import validate_category_color, validate_category_description
-from validators.common import require_object, require_payload, validate_name
+from utils.helpers import with_task_count
+from validators.common import require_name, require_object, require_payload, validate_name
 
 
 class CategoryController:
@@ -13,14 +13,13 @@ class CategoryController:
     def list(self, args):
         limit, offset = self.paginator.parse(args)
         task_counts = self.task_model.count_by_category()
-        return [category.to_dict_with_task_count(task_counts)
+        return [with_task_count(category, task_counts)
                 for category in self.category_model.list_all(limit, offset)]
 
     def create(self, data):
         require_payload(data)
         name = data.get('name')
-        if not name:
-            raise ValidationError(NAME_REQUIRED_MESSAGE)
+        require_name(name)
 
         category = self.category_model(
             name=validate_name(name),

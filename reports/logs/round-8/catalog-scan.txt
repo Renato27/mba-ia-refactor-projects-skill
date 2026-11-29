@@ -1,0 +1,36 @@
+### code-smells-project
+AP-02 SQL concatenado/f-string/template              0
+AP-01 segredo literal                                0
+AP-04 hash fraco (md5/sha1/base64)                   0
+AP-11 debug=True / 0.0.0.0 fixo                      0
+AP-16 except: sem tipo                               0
+AP-17 datetime.utcnow / Query.get                    0
+AP-21 print/console.log                              0
+AP-05 senha em to_dict/resposta                      0
+AP-08 conexão global/global                         0
+AP-12 token fake                                     0
+### ecommerce-api-legacy
+AP-02 SQL concatenado/f-string/template              2
+    ./test/database.test.js:9:const count = async (db, table) => (await db.get(`SELECT COUNT(*) AS n FROM ${table}`)).n;
+    ./test/checkout.test.js:29:        const count = async (table) => (await db.get(`SELECT COUNT(*) AS n FROM ${table}`)).n;
+AP-01 segredo literal                                0
+AP-04 hash fraco (md5/sha1/base64)                   0
+AP-11 debug=True / 0.0.0.0 fixo                      0
+AP-16 except: sem tipo                               0
+AP-17 datetime.utcnow / Query.get                    0
+AP-21 print/console.log                              0
+AP-05 senha em to_dict/resposta                      0
+AP-08 conexão global/global                         0
+AP-12 token fake                                     0
+### task-manager-api
+AP-02 SQL concatenado/f-string/template              0
+AP-01 segredo literal                                0
+AP-04 hash fraco (md5/sha1/base64)                   1
+    ./models/user.py:20:    return hashlib.md5(password.encode()).hexdigest()
+AP-11 debug=True / 0.0.0.0 fixo                      0
+AP-16 except: sem tipo                               0
+AP-17 datetime.utcnow / Query.get                    0
+AP-21 print/console.log                              0
+AP-05 senha em to_dict/resposta                      0
+AP-08 conexão global/global                         0
+AP-12 token fake                                     0

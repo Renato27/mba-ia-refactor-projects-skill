@@ -1,8 +1,9 @@
 import logging
 
-from constants import DEFAULT_ROLE, DELETE_ERROR_MESSAGE, NAME_REQUIRED_MESSAGE, PASSWORD_MIN_LENGTH, UPDATE_ERROR_MESSAGE
+from constants import DEFAULT_ROLE, DELETE_ERROR_MESSAGE, PASSWORD_MIN_LENGTH, UPDATE_ERROR_MESSAGE
 from errors import ConflictError, ForbiddenError, UnauthorizedError, ValidationError
-from validators.common import require_payload, validate_name
+from utils.helpers import with_task_count
+from validators.common import require_name, require_payload, validate_name
 from validators.user_validator import validate_active, validate_password, validate_role, validate_user_email
 
 log = logging.getLogger(__name__)
@@ -20,7 +21,7 @@ class UserController:
     def list(self, args):
         limit, offset = self.paginator.parse(args)
         task_counts = self.task_model.count_by_user()
-        return [user.to_dict_with_task_count(task_counts)
+        return [with_task_count(user, task_counts)
                 for user in self.user_model.list_all(limit, offset)]
 
     def get(self, user_id, args):
@@ -36,8 +37,7 @@ class UserController:
         password = data.get('password')
         role = data.get('role', DEFAULT_ROLE)
 
-        if not name:
-            raise ValidationError(NAME_REQUIRED_MESSAGE)
+        require_name(name)
         if not email:
             raise ValidationError('Email é obrigatório')
         if not password:

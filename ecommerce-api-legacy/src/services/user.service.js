@@ -21,11 +21,13 @@ class UserService {
         return user.id;
     }
 
+    // Hash (scrypt) calculado fora da transação: dentro dela ele seguraria a conexão única de todas as requisições.
+    hashNewPassword(password) { return hashPassword(password || this.newUserPassword); }
+
     // Roda dentro da transação do checkout: se outra requisição criou o e-mail nesse meio tempo, autentica nele.
-    async register({ name, email, password }, tx) {
+    async register({ name, email, password, passwordHash }, tx) {
         const raced = await this.users.findByEmail(email, tx);
         if (raced) return this.authenticate(raced, password);
-        const passwordHash = await hashPassword(password || this.newUserPassword);
         try {
             return await this.users.create({ name, email, passwordHash }, tx);
         } catch (err) {

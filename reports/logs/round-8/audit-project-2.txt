@@ -1,0 +1,50 @@
+```
+================================
+PHASE 1: PROJECT ANALYSIS
+================================
+Language:      Node.js / JavaScript (versão do Node não declarada)
+Framework:     Express ^4.18.2
+Dependencies:  sqlite3 ^5.1.6 (o resto vem do node:crypto, node:http e node:test)
+Domain:        LMS com checkout (User, Course, Enrollment, Payment, AuditLog)
+Architecture:  MVC em camadas (routes → controllers → models → database), com composition root em createApp, config, middlewares, validators e error handler central
+Source files:  33 files analyzed (~842 lines)
+DB tables:     users, courses, enrollments, payments, audit_logs
+Entry point:   src/app.js (npm start = node src/app.js; porta 3000, host 127.0.0.1; schema e seed no boot)
+Endpoints:     3 routes (POST /api/checkout, GET /api/admin/financial-report, DELETE /api/users/:id)
+================================
+```
+
+Nota: o projeto já está em MVC (rodadas anteriores). Reli os 33 arquivos e conferi o catálogo inteiro, e só dois achados se sustentam. Um terceiro ponto, a cobrança no gateway (`checkout.controller.js:19`) antes da transação, não entrou: o gateway é um stub sem efeito colateral e o fix exigiria uma API de estorno que não existe aqui. Não rodei nada, só li o código.
+
+```
+================================
+ARCHITECTURE AUDIT REPORT
+================================
+Project: ecommerce-api-legacy
+Stack:   Node.js + Express ^4.18.2
+Files:   33 analyzed | ~842 lines of code
+
+## Summary
+CRITICAL: 0 | HIGH: 1 | MEDIUM: 0 | LOW: 1
+Deprecated APIs: none found
+
+## Findings
+
+### [HIGH] Non-atomic multi-step writes / callback pyramid (AP-10)
+File: src/services/user.service.js:25-28, src/controllers/checkout.controller.js:36-38, src/database/index.js:38-39
+Description: O cadastro do usuário novo roda dentro de runInTransaction: UserService.register chama hashPassword (scrypt, CPU) na linha 28 enquanto a transação está aberta. Database.transaction segura o mutex da conexão única (#exclusive) até o COMMIT, então nenhuma outra requisição acessa o banco durante o hash. O seed já evita isso (database/seed.js:12 calcula o hash antes de abrir a transação), mas o checkout não.
+Impact: Cada checkout com e-mail novo bloqueia todo o acesso ao banco pelo tempo do scrypt. Um chamador anônimo, com cartão iniciado em 4 (aprovado) e e-mails distintos, consegue degradar a API inteira.
+Recommendation: Calcular o hash antes de abrir a transação, só quando o e-mail ainda não existe, e deixar dentro da transação apenas as escritas e a releitura anti-corrida (T-09).
+
+### [LOW] Magic Numbers (AP-22)
+File: src/validators/checkout.validator.js:9
+Description: CARD_PATTERN usa os limites literais {4,19} para o tamanho do cartão, enquanto os outros limites do arquivo (MAX_NAME_LENGTH, MAX_EMAIL_LENGTH, MAX_PASSWORD_LENGTH) são constantes nomeadas.
+Impact: A regra de tamanho fica escondida na regex e foge do padrão do arquivo.
+Recommendation: Extrair MIN_CARD_DIGITS e MAX_CARD_DIGITS e montar a regex com eles (T-14).
+
+================================
+Total: 2 findings
+================================
+```
+
+Phase 2 complete. Proceed with refactoring (Phase 3)? [y/n]

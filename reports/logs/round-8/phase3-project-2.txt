@@ -1,0 +1,43 @@
+```
+================================
+PHASE 3: REFACTORING COMPLETE
+================================
+## New Project Structure
+O projeto já estava em MVC e a estrutura não mudou. Arquivos tocados:
+src/
+  controllers/checkout.controller.js  (hash da senha calculado antes da transação)
+  services/user.service.js            (novo hashNewPassword; register recebe passwordHash pronto)
+  validators/checkout.validator.js    (MIN_CARD_DIGITS / MAX_CARD_DIGITS nomeados)
+test/
+  checkout.test.js                    (novo: 20 checkouts concorrentes + ordem hash → transação)
+
+## Findings Resolved
+- Non-atomic multi-step writes (AP-10) → o scrypt saiu da transação. Agora é calculado em CheckoutController.enroll antes de runInTransaction, só para e-mail novo. Dentro da transação ficam apenas as escritas e a releitura anti-corrida. (T-09)
+- Magic Numbers (AP-22) → os limites {4,19} viraram as constantes MIN_CARD_DIGITS e MAX_CARD_DIGITS, e a regex é montada com elas. (T-14)
+
+## Intentional Behavior Changes
+none. As rotas protegidas continuam com autenticação e leitura por dono. Os status e corpos ficaram idênticos ao baseline. A migração de hash MD5 legado não existe neste projeto: no código atual só há scrypt, e nada disso foi alterado.
+
+## Validation
+  ✓ Application boots without errors
+  ✓ All endpoints respond (19/19 match baseline status codes)
+  ✓ Response bodies match baseline except intentional changes
+  ✓ Zero catalog anti-patterns remaining
+================================
+```
+
+Como validei:
+- **Baseline:** rodei o código do HEAD, com `ADMIN_TOKEN` e `SECRET_KEY` definidos. O smoke tem 19 chamadas, em três modos de autenticação:
+  - `X-Admin-Token`: relatório e delete por admin.
+  - Anônimo: 403 em todas as rotas protegidas.
+  - Bearer: o próprio usuário apaga a si mesmo, e Bearer de outro usuário dá 403.
+- **Depois:** o mesmo smoke contra o código refatorado, com `diff` de status e corpos. Os tokens foram normalizados e o resultado saiu idêntico. O log do app não tem erros nem warnings de deprecação.
+- **Concorrência:** `npm test` passou 7/7. Isso inclui 20 checkouts simultâneos de usuários novos, que gravaram 20 usuários, 20 matrículas e 20 pagamentos. Inclui também o teste que garante a ordem hash → `begin` → `register`.
+- **Re-scan:** nenhum hit novo nos sinais do catálogo. Os que sobraram são o `hashPassword` do próprio fix, o `${marks}` com placeholders `?` em `report.model.js`, e template literals de log.
+- **Limpeza:** deixei dois processos `node src/app.js` órfãos, porque o `npm start` não repassa o `kill` ao filho. Matei os dois pelo PID e as portas ficaram livres. Removi o temp dir.
+
+Ficou de fora:
+- Não medi o ganho de latência do hash fora da transação. O ganho vem da leitura do código e do teste de ordem, não de benchmark.
+- A cobrança no gateway antes da transação (`checkout.controller.js:19`) continua como estava. Hoje o gateway é um stub, e uma cobrança real precisaria de estorno.
+
+O `git status` também mostra mudanças em `task-manager-api/` e `reports/logs/round-8/`, que não são desta execução. Não fiz commit.

@@ -6,7 +6,9 @@ const MAX_NAME_LENGTH = 255;
 const MAX_EMAIL_LENGTH = 254;
 const MAX_PASSWORD_LENGTH = 1024;
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+$/;
-const CARD_PATTERN = /^\d{4,19}$/;
+const MIN_CARD_DIGITS = 4;
+const MAX_CARD_DIGITS = 19;
+const CARD_PATTERN = new RegExp(`^\\d{${MIN_CARD_DIGITS},${MAX_CARD_DIGITS}}$`);
 
 const isText = (value, maxLength) => typeof value === 'string' && value.length <= maxLength;
 

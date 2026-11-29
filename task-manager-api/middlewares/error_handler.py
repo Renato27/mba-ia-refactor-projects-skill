@@ -1,6 +1,7 @@
 from flask import jsonify
 from werkzeug.exceptions import HTTPException
 
+from constants import INTERNAL_ERROR_MESSAGE
 from errors import AppError
 
 
@@ -19,4 +20,4 @@ def register_error_handlers(app):
                                     if name.lower() != 'content-type')
             return response
         app.logger.exception('Unhandled error')
-        return jsonify({'error': 'Erro interno'}), 500
+        return jsonify({'error': INTERNAL_ERROR_MESSAGE}), 500

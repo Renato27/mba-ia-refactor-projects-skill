@@ -1,4 +1,4 @@
-from constants import INVALID_DATA_MESSAGE, NAME_MAX_LENGTH
+from constants import INVALID_DATA_MESSAGE, NAME_MAX_LENGTH, NAME_REQUIRED_MESSAGE
 from errors import NotFoundError, ValidationError
 
 
@@ -23,6 +23,12 @@ def validate_text(value, label, max_length, nullable=False, allow_empty=True):
     if not isinstance(value, str) or len(value) > max_length or (not allow_empty and not value.strip()):
         raise ValidationError(f'{label} inválido')
     return value
+
+
+def require_name(name):
+    if not name:
+        raise ValidationError(NAME_REQUIRED_MESSAGE)
+    return name
 
 
 def validate_name(name):

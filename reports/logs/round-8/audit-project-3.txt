@@ -1,0 +1,62 @@
+Bash foi negado nesta sessão, então li os arquivos com Read e Grep. Não rodei `wc`, e o número de linhas é uma estimativa a partir das leituras. Também não rodei `check_index_coverage`, porque li cada arquivo-fonte inteiro, linha a linha.
+
+```
+================================
+PHASE 1: PROJECT ANALYSIS
+================================
+Language:      Python (versão não declarada)
+Framework:     Flask 3.0.0
+Dependencies:  flask-sqlalchemy 3.1.1, flask-cors 4.0.0 (itsdangerous e werkzeug vêm com o Flask)
+Domain:        Gerenciamento de tarefas (Task, User, Category)
+Architecture:  Layered MVC (routes -> controllers -> models), com config, validators, middlewares e tratador de erros centralizado
+Source files:  37 files analyzed (~1550 lines)
+DB tables:     users, tasks, categories (SQLite, schema criado no boot via db.create_all())
+Entry point:   app.py, `python app.py` (127.0.0.1:5000, PORT sobrescreve); seed separado: `python seed.py`
+Endpoints:     22 routes
+               GET /, GET /health
+               POST /login
+               GET /users, POST /users, GET /users/<id>, PUT /users/<id>, DELETE /users/<id>, GET /users/<id>/tasks
+               GET /tasks, POST /tasks, GET /tasks/<id>, PUT /tasks/<id>, DELETE /tasks/<id>, GET /tasks/search, GET /tasks/stats
+               GET /categories, POST /categories, PUT /categories/<id>, DELETE /categories/<id>
+               GET /reports/summary, GET /reports/user/<id>
+================================
+```
+
+```
+================================
+ARCHITECTURE AUDIT REPORT
+================================
+Project: task-manager-api
+Stack:   Python + Flask 3.0.0
+Files:   37 analyzed | ~1550 lines of code
+
+## Summary
+CRITICAL: 0 | HIGH: 0 | MEDIUM: 2 | LOW: 1
+Deprecated APIs: none found
+
+## Findings
+
+### [MEDIUM] Duplicated Logic (AP-14)
+File: models/task.py:72-78, models/task.py:107-111, models/task.py:113-123, controllers/user_controller.py:39-40, controllers/category_controller.py:22-23
+Description: Task.count_done_by_user refaz o GROUP BY de Task.count_by, só com o filtro `status == STATUS_DONE`. Task.overdue e Task.count_overdue montam o mesmo fragmento `where(cls.is_overdue(utcnow()))`. O guard `if not name: raise ValidationError(NAME_REQUIRED_MESSAGE)` está copiado em UserController.create e CategoryController.create.
+Impact: Uma mudança numa cópia (filtro de status, regra de overdue, mensagem de nome) pode não chegar à outra.
+Recommendation: Dar a Task.count_by um parâmetro opcional de filtro e usá-lo em count_done_by_user. Extrair o filtro de overdue para um helper único. Mover o guard de nome para validators.common (T-11).
+
+### [MEDIUM] Misplaced Responsibility (AP-19)
+File: models/base.py:39-40, models/base.py:35-37, models/task.py:45-47
+Description: Persistable, a base genérica de persistência, define `to_dict_with_task_count`, que embute a chave de domínio `task_count`. Só User e Category usam, e Task herda o método sem sentido. Task.count também sobrescreve Persistable.count com outra assinatura (`count(cls, viewer_id=None)`).
+Impact: Regra de um domínio vaza para a base compartilhada, e as assinaturas divergentes dificultam usar `count` de forma polimórfica.
+Recommendation: Mover a montagem de `task_count` para os controllers de user e category, ou para um mixin só dos models que têm tarefas. Alinhar a assinatura de count ou renomear a variante com viewer (T-03).
+
+### [LOW] Magic Numbers (AP-22)
+File: controllers/task_controller.py:29, controllers/task_controller.py:131
+Description: O literal 'Acesso negado a task de outro usuário' aparece duas vezes, em TaskController.get e em _authorize_owner. Outras mensagens de resposta ficam inline em vez de em constants.py.
+Impact: A mensagem pode divergir entre as cópias, e mudar a regra exige procurar cada uma.
+Recommendation: Extrair a mensagem para uma constante nomeada em constants.py (T-14).
+
+================================
+Total: 3 findings
+================================
+```
+
+Phase 2 complete. Proceed with refactoring (Phase 3)? [y/n]

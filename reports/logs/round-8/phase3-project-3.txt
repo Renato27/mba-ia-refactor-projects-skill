@@ -1,0 +1,49 @@
+Os três findings foram resolvidos, e as respostas ficaram idênticas ao baseline nos três modos de chamada. Não fiz commit.
+
+```
+================================
+PHASE 3: REFACTORING COMPLETE
+================================
+## New Project Structure
+A estrutura MVC já existia e foi mantida. Só estes arquivos mudaram:
+task-manager-api/
+├── constants.py                 + TASK_FORBIDDEN_MESSAGE, INTERNAL_ERROR_MESSAGE
+├── controllers/
+│   ├── category_controller.py   usa require_name e with_task_count
+│   ├── task_controller.py       usa TASK_FORBIDDEN_MESSAGE e count_visible_to
+│   └── user_controller.py       usa require_name e with_task_count
+├── middlewares/error_handler.py usa INTERNAL_ERROR_MESSAGE
+├── models/
+│   ├── base.py                  Persistable sem to_dict_with_task_count
+│   └── task.py                  count_by com filtro status, _overdue_clause, count_visible_to
+├── utils/helpers.py             + with_task_count
+└── validators/common.py         + require_name
+
+## Findings Resolved
+- Duplicated Logic (AP-14) → count_done_by_user agora usa count_by(status=...). Task.overdue e count_overdue compartilham _overdue_clause(). O guard de nome de user e category virou validators.common.require_name.
+- Misplaced Responsibility (AP-19) → task_count saiu da base Persistable e foi para o helper with_task_count (utils/helpers.py), usado pelos controllers de user e category. Task.count(viewer_id) foi renomeado para count_visible_to, então a assinatura de Persistable.count não é mais sobrescrita.
+- Magic Numbers (AP-22) → 'Acesso negado a task de outro usuário' e 'Erro interno' viraram constantes nomeadas.
+- Mantido sem mudança: autenticação das rotas protegidas, regra de leitura por dono e migração do hash MD5 legado. O hashlib.md5 que sobra em models/user.py só verifica o hash legado para migrá-lo, ✓.
+
+## Intentional Behavior Changes
+none
+
+## Validation
+  ✓ Application boots without errors (`python app.py` e `python seed.py` sem Traceback nos logs)
+  ✓ All endpoints respond (53/53 match baseline status codes em cada modo: X-Admin-Token, anônimo e Bearer de usuário comum)
+  ✓ Response bodies match baseline except intentional changes (diff idêntico nos três modos, com timestamps e token normalizados)
+  ✓ Zero catalog anti-patterns remaining (re-scan sem pendências)
+================================
+```
+
+**Concorrência (20 requisições simultâneas):**
+- 20 POST /tasks para o mesmo usuário deixaram 23 tasks (3 do seed e 20 novas).
+- 20 POST /users com o mesmo e-mail deram 1×201 e 19×409, e só um usuário foi criado.
+- 5 DELETE /users/2 simultâneos deram 200 nas cinco chamadas e deixaram 0 tasks órfãs.
+- Nenhum 500 apareceu. Os Tracebacks no log são o `log.exception` de `commit_or_raise` nos 409 por e-mail duplicado.
+
+**Pontos de atenção:**
+- Os 53 casos da validação cobrem também as respostas 400, 401, 404, 409 e 415.
+- Rodei tudo com `DATABASE_URL` apontando para o `/tmp`, e removi os arquivos temporários, então o projeto não ganhou nenhum arquivo novo.
+- O `git status` mostra mudanças que não são minhas: diffs em `ecommerce-api-legacy/` e a pasta não rastreada `reports/logs/round-8/`. Elas não estavam no status do início da sessão, então revise antes de commitar.
+- O `wait` do primeiro teste de concorrência ficou preso esperando o servidor. Parei esse processo pelo PID e confirmei que nada ficou escutando.
