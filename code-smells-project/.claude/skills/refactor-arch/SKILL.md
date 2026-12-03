@@ -71,23 +71,25 @@ Keep the endpoint inventory: Phase 3 validation reuses it.
   - gate destructive/admin endpoints behind the admin token;
   - restrictive CORS default;
   - referential integrity (T-16);
-  - a default page size on list endpoints that keeps current responses unchanged while the data is below the limit (T-08).
+  - a default page size on list endpoints that keeps current responses unchanged while the data is below the limit (T-08);
+  - rejecting NEW passwords shorter than the minimum length (400) on create and password change (T-04); login is not affected.
 
   Everything else (bugs that are not security issues, odd status codes, odd key names) is preserved.
 - The contract covers VALID requests and the error cases the original already handled. Rejecting input the original accepted by mistake is a validation fix (AP-15), not a contract break. Examples: wrong types, negative or zero quantities, malformed e-mails, ids for missing parents, non-numeric path ids. Return 400/404/409 for it and list it under Intentional Behavior Changes. The same goes for ordering writes so that a failed operation leaves nothing behind (AP-10).
 - Demo/seed credentials are DEVELOPMENT FIXTURES. Read them from env vars. The documented demo values may be used only when the app runs in a non-production environment (`APP_ENV`/`NODE_ENV` != `production`, with development as the default). In production, a seed without explicit env passwords is skipped or fails at boot. Implemented this way, AP-01 is resolved.
 - Code that exists only as the remediation of a finding counts as RESOLVED, not as a leftover: verifying a legacy hash in order to migrate it, a dev-only fixture gated off in production, a CLI seed script printing to stdout. Mention it in one line and mark ✓.
 - Resolve EVERY finding of the report. "Keeping the contract" is not a reason to leave a finding open. Fix it compatibly instead: additive fields, safe defaults, and protected routes that behave identically for authorized callers. A finding may stay open only if fixing it requires a new dependency or information you do not have, and then it is a ✗ in the Validation block, not a ✓.
-- Re-runs: if the project is already in MVC layout (e.g. a previous run), run the same three phases on the current code. The audit reports what is still wrong, and Phase 3 fixes it without re-doing the structure.
+- Re-runs: if the project is already in MVC layout (e.g. a previous run), run the same three phases on the current code. The audit reports what is still wrong, and Phase 3 fixes it without re-doing the structure. The same rule applies on every re-audit round: apply each Recommendation in full, and check that the Recommendations of earlier rounds were applied in full too; a partially applied one is a finding of the current round.
 
 ### Steps
 
 1. **Baseline.** Before editing anything, capture the behavior of the ORIGINAL code per [validation procedure](references/validation-procedure.md) (steps 1 to 4: environment, free port, readiness, baseline smoke run). Save outputs in the system temp dir, not in the project.
 2. **Plan the target structure.** Read [MVC guidelines](references/mvc-guidelines.md). Adapt to the current organization: a flat monolith gets the full layout; an already-layered project keeps its good layers, adds what is missing (typically a controllers layer, a config module, a centralized error handler) and thins or realigns the existing ones. State the plan briefly (old file to new file mapping) before editing.
-3. **Transform.** Read [refactoring playbook](references/refactoring-playbook.md). For every finding of the report apply the playbook transformation named in its Recommendation (T-xx), preserving the behavior contract. Work incrementally: config first, then models/data access, then controllers, then views/routes, then error handling and entry point.
+3. **Transform.** Read [refactoring playbook](references/refactoring-playbook.md). For every finding of the report apply the playbook transformation named in its Recommendation (T-xx), preserving the behavior contract. A Recommendation often holds several actions (e.g. "migrate legacy hashes AND raise the minimum password length"). Split each Recommendation into its individual actions and apply ALL of them: applying the named T-xx is not enough when the Recommendation asks for more. A finding counts as resolved only when every action is done. This holds the same way on re-runs and re-audit rounds. Work incrementally: config first, then models/data access, then controllers, then views/routes, then error handling and entry point.
 4. **Delete** the old files that were fully replaced. No dead duplicates left behind, no commented-out old code.
 5. **Validate** per the [validation procedure](references/validation-procedure.md) (boot, every endpoint, baseline diff, catalog re-scan, cleanup). Fix and re-validate until green. Every diff vs baseline is either fixed or listed as an Intentional Behavior Change.
-6. **Print the Phase 3 block** (only ✓ for checks you actually ran and that passed; ✗ with detail otherwise):
+6. **Check every Recommendation against the code.** Before printing the block, re-read each finding's Recommendation and check each of its actions against the current code (grep/read), not against memory.
+7. **Print the Phase 3 block** (only ✓ for checks you actually ran and that passed; ✗ with detail otherwise):
 
 ```
 ================================
@@ -97,7 +99,7 @@ PHASE 3: REFACTORING COMPLETE
 <tree of the new structure, annotated>
 
 ## Findings Resolved
-<finding title → what was done, one line each; list any not resolved and why>
+<finding title → what was done, one line each, confirming EVERY action of its Recommendation; an action left open is listed as ✗ with the reason>
 
 ## Intentional Behavior Changes
 <every response/contract difference vs baseline and its justification (security fixes); "none" if none>

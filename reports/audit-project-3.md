@@ -576,3 +576,46 @@ Recommendation: Manter a regra em um único ponto do model (ex.: `Task.is_visibl
 Total: 2 findings
 ================================
 ```
+
+### 10ª rodada
+
+Rodada feita depois de reforçar a Fase 3 da skill: cada Recommendation passa a ser aplicada por inteiro, separada em ações, e a rodada confere também as Recommendations das rodadas anteriores contra o código atual. A Recommendation do AP-04 da 2ª rodada pedia duas ações (migrar os hashes MD5 e elevar o tamanho mínimo da senha) e só a primeira tinha sido aplicada. O AP-01 da 2ª rodada (senhas do seed em variáveis de ambiente e senhas aleatórias quando ausentes) e o AP-07 da 2ª rodada (aplicação de campos no `Task`) também estavam aplicados só em parte.
+
+```
+================================
+ARCHITECTURE AUDIT REPORT
+================================
+Project: task-manager-api
+Stack:   Python + Flask 3.0.0
+Files:   37 analyzed | ~1561 lines of code
+
+## Summary
+CRITICAL: 2 | HIGH: 1 | MEDIUM: 0 | LOW: 0
+Deprecated APIs: none found
+
+## Findings
+
+### [CRITICAL] Hardcoded Credentials (AP-01)
+File: seed.py:20-24, seed.py:72
+Description: `DEV_PASSWORD_FALLBACKS` grava no repositório as senhas `'1234'`, `'abcd'` e `'pass'`, e `_create_user` as usa quando `SEED_*_PASSWORD` não está definida fora de produção. A Recommendation do AP-01 da 2ª rodada tinha duas ações, ler as senhas do ambiente e gerar senhas aleatórias, exibidas uma vez, quando ausentes. Só a leitura do ambiente foi aplicada.
+Impact: Quem tem acesso ao repositório conhece credenciais válidas de um admin (`joao@email.com`) em qualquer banco criado por `python seed.py` sem as variáveis.
+Recommendation: Remover o dicionário de senhas fixas. Quando `SEED_*_PASSWORD` faltar, gerar a senha com `secrets.token_urlsafe` (maior que `PASSWORD_MIN_LENGTH`) e exibi-la uma única vez na saída do seed. Em produção manter o seed cancelado sem as três variáveis. Fixar as senhas do smoke por `SEED_*_PASSWORD` na validação (T-01, T-04).
+
+### [CRITICAL] Insecure Password Storage (AP-04)
+File: constants.py:24, validators/user_validator.py:14, controllers/user_controller.py:47, controllers/user_controller.py:73
+Description: `PASSWORD_MIN_LENGTH = 4` é o limite usado por `validate_password` no cadastro (`POST /users`) e na troca de senha (`PUT /users/<id>`), então senhas de 4 caracteres continuam sendo aceitas. A Recommendation do AP-04 da 2ª rodada tinha duas ações, migrar os hashes legados e elevar o tamanho mínimo, e só a migração foi aplicada (`User.wrap_raw_legacy_hashes`, models/user.py:41-57). O `hashlib.md5` de models/user.py:20 é o remédio da migração (verifica o MD5 legado só para regravar no formato novo) e não conta como pendência.
+Impact: Senhas curtas caem em ataque de força bruta mesmo com hash salgado e lento, e o AP-04 fica só pela metade.
+Recommendation: Elevar `PASSWORD_MIN_LENGTH` para 8 em constants.py, valendo no cadastro e na troca de senha por meio de `validate_password`. Não aplicar o mínimo ao login, para que as senhas curtas do seed (`1234`, `abcd`, `pass`) continuem entrando e sendo migradas. Atualizar o smoke com uma senha válida no cadastro e um caso com senha curta que espera 400 (T-04).
+
+### [HIGH] Business Logic in Controllers (AP-07)
+File: controllers/task_controller.py:60-85
+Description: `TaskController.update` ainda atribui os campos de domínio direto na entidade (`task.title = ...`, `task.status = ...`, `task.due_date = ...`). A Recommendation do AP-07 da 2ª rodada pedia mover a aplicação de campos para o `Task`, e só as agregações e a regra de re-hash foram movidas.
+Impact: A regra de como um conjunto de mudanças é aplicado ao `Task` fica no controller, fora do model.
+Recommendation: O controller valida e monta o dicionário de mudanças, e `Task.apply(changes)` as aplica (T-03).
+
+================================
+Total: 3 findings
+================================
+```
+
+Conferência das Recommendations das rodadas 1 a 9 contra o código atual, ação por ação: todas estão aplicadas por inteiro, exceto as três ações dos findings acima (senha mínima do AP-04, senhas aleatórias do AP-01 e aplicação de campos do AP-07). A ação "`_require_user` em Auth" do AP-14 da 3ª rodada não existe com esse nome, mas a checagem de usuário autenticado está em um único ponto (`Auth._guard`), então não a tratei como pendência.

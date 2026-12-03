@@ -205,6 +205,7 @@ Steps:
 3. Legacy migration: existing rows hold the OLD format (plaintext, md5, base64…). On login: if the stored value is in the new format, verify normally; else compare using the old method (constant-time); if it matches, re-hash with the new method and UPDATE the row. This keeps seeded credentials working.
 4. Hash seed data at insert time with the new function (seed passwords stay the same as plain input so documented logins keep working).
 5. New format must be recognizable: werkzeug hashes start with `scrypt:` / `pbkdf2:`; for Node use a prefix such as `scrypt$<saltHex>$<hashHex>`.
+6. Enforce a minimum password length of at least 8 on create and password change (named constant); do not apply it to login, so existing short seeded passwords still log in and get migrated.
 
 Python:
 ```python

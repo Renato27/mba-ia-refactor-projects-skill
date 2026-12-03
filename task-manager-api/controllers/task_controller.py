@@ -62,26 +62,28 @@ class TaskController:
         self._authorize_owner(task, actor)
         require_payload(data)
 
+        changes = {}
         if 'title' in data:
-            task.title = validate_title(data['title'])
+            changes['title'] = validate_title(data['title'])
         if 'description' in data:
-            task.description = validate_description(data['description'])
+            changes['description'] = validate_description(data['description'])
         if 'status' in data:
-            task.status = validate_status(data['status'])
+            changes['status'] = validate_status(data['status'])
         if 'priority' in data:
-            task.priority = validate_priority(data['priority'])
+            changes['priority'] = validate_priority(data['priority'])
         if 'user_id' in data:
             user_id = self._existing_id(self.user_model, data['user_id'])
             self._authorize_assignee(user_id, actor)
-            task.user_id = user_id
+            changes['user_id'] = user_id
         if 'category_id' in data:
-            task.category_id = self._existing_id(self.category_model, data['category_id'])
+            changes['category_id'] = self._existing_id(self.category_model, data['category_id'])
         if 'due_date' in data:
-            task.due_date = (parse_due_date(data['due_date'], 'Formato de data inválido')
-                             if data['due_date'] else None)
+            changes['due_date'] = (parse_due_date(data['due_date'], 'Formato de data inválido')
+                                   if data['due_date'] else None)
         if 'tags' in data:
-            task.tags = normalize_tags(data['tags'])
+            changes['tags'] = normalize_tags(data['tags'])
 
+        task.apply(changes)
         task.save(UPDATE_ERROR_MESSAGE)
         log.info('Task atualizada: %s', task.id)
         return task.to_dict()

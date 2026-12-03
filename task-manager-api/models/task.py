@@ -134,6 +134,11 @@ class Task(Persistable, db.Model):
     def days_overdue(self, now):
         return (now - self.due_date).days
 
+    def apply(self, changes):
+        """Set already validated field values (a dict of column name to value)."""
+        for field, value in changes.items():
+            setattr(self, field, value)
+
     def save(self, error_message, conflict_message=CONFLICT_MESSAGE):
         if self.id is not None:  # every save of an existing task bumps updated_at
             self.updated_at = utcnow()

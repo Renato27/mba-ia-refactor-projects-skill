@@ -100,6 +100,8 @@ diff <(norm "$TMP/baseline/bodies.txt") <(norm "$TMP/after/bodies.txt")
 
 Re-run every Phase 2 grep signal of [anti-patterns-catalog.md](anti-patterns-catalog.md) over the new code (excluding vendored dirs) and re-read hits. Each remaining hit is resolved or explicitly justified in the Phase 3 block ("leftovers"). Also check structural rules from the MVC guidelines: no SQL outside models/database, no HTTP framework imports in models, no upward imports, no module-level DB singletons, no orphaned old files (`git status` shows what the human will see).
 
+Then walk the Phase 2 report finding by finding and confirm that every action in each Recommendation is present in the code (grep/read the code, not memory). A missing action is a leftover, not a ✓.
+
 ## 7. Cleanup
 
 ```bash
@@ -118,6 +120,6 @@ Fill the ✓/✗ lines of the Phase 3 block only from results you obtained:
 - Boots: log clean of errors/tracebacks and readiness passed.
 - Endpoints: `N/N match baseline status codes` (state the real N; list the ones that differ and why).
 - Bodies: matched except the listed intentional changes.
-- Catalog: re-scan result, with leftovers listed.
+- Catalog: re-scan result, with leftovers listed. A Recommendation action missing from the code counts as a leftover.
 
 If something could not be verified (e.g. an endpoint needing an external service, a flaky dependency), mark it ✗ or state "not verified" with the reason; never mark ✓.

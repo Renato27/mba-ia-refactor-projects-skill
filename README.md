@@ -151,9 +151,9 @@ Execução sobre o código original:
 
 A skill encontrou todos os itens da minha análise manual: 14 de 14 no P1, 13 de 13 no P2 e 14 de 14 no P3. Às vezes com outro agrupamento; por exemplo, o meu "sem separação de camadas" do P1 virou AP-07 e AP-19 no relatório dela.
 
-Depois rodei a skill mais 8 vezes sobre o código já refatorado (Fase 2 seguida da Fase 3) até as auditorias só apontarem detalhes menores. Os relatórios de cada rodada estão em `reports/audit-project-N.md` e as saídas em `reports/logs/`.
+Depois rodei a skill mais 8 vezes (9 no P3) sobre o código já refatorado (Fase 2 seguida da Fase 3) até as auditorias só apontarem detalhes menores. Os relatórios de cada rodada estão em `reports/audit-project-N.md` e as saídas em `reports/logs/`.
 
-A partir da 3ª rodada não houve mais CRITICAL, e todos os findings foram corrigidos, exceto os três itens do P2 que ficaram abertos de propósito e a migração de MD5 do P3 que mantive, ambos descritos abaixo. O estado validado no fim está em `reports/logs/round-9/` (smoke com token admin e anônimo, concorrência do P2 e re-scan), além do `npm test` do ecommerce-api-legacy com 12 de 12 testes passando.
+A partir da 3ª rodada não houve mais CRITICAL, exceto os dois da 10ª rodada do P3 (AP-04, senha mínima que ainda era 4 e agora é 8, e AP-01, seed com senhas fixas que agora gera senhas aleatórias), e todos os findings foram corrigidos, exceto os três itens do P2 que ficaram abertos de propósito e a migração de MD5 do P3 que mantive, ambos descritos abaixo. O estado validado no fim está em `reports/logs/round-9/` (smoke com token admin e anônimo, concorrência do P2 e re-scan) e, para o P3, em `reports/logs/round-10/`, além do `npm test` do ecommerce-api-legacy com 12 de 12 testes passando.
 
 Meu re-scan final (`validation/catalog_scan.sh`, saída em `reports/logs/final-audit/catalog-scan.txt`) procura os sinais principais do catálogo e no P1 não acha nada; no P2 só aparecem 3 funções auxiliares em `test/*.test.js` que montam `SELECT COUNT(*)` com nomes de tabela fixos do próprio teste, sem dado de requisição. No P3 sobra um `hashlib.md5`, em `models/user.py`, que eu mantive de propósito. Os usuários de bancos antigos tinham hash MD5; no boot esse hash é embrulhado num hash werkzeug com salt (`md5+scrypt:...`). No login, o MD5 da senha digitada é conferido contra esse hash forte e a senha é regravada no formato novo. Tirar o MD5 impediria esses usuários de entrar.
 
@@ -312,7 +312,8 @@ TOKEN=dev bash validation/smoke_p1.sh http://localhost:5101
 TOKEN=dev bash validation/smoke_p2.sh http://localhost:3101
 
 # Projeto 3 (padrão 5000)
-(cd task-manager-api && .venv/bin/python seed.py && ADMIN_TOKEN=dev PORT=5103 .venv/bin/python app.py) &
+# SEED_*_PASSWORD fixam as senhas do seed; sem elas o seed gera senhas aleatórias e o login do smoke (joao, 1234) falha
+(cd task-manager-api && export SEED_ADMIN_PASSWORD=1234 SEED_USER_PASSWORD=abcd SEED_MANAGER_PASSWORD=pass && .venv/bin/python seed.py && ADMIN_TOKEN=dev PORT=5103 .venv/bin/python app.py) &
 TOKEN=dev bash validation/smoke_p3.sh http://localhost:5103
 ```
 

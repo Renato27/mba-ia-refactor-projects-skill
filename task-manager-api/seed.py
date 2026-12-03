@@ -1,12 +1,13 @@
 import logging
 import os
+import secrets
 from datetime import timedelta
 
 from sqlalchemy import delete
 
 from app import create_app
 from config import Settings
-from constants import (ADMIN_ROLE, DEFAULT_ROLE, MANAGER_ROLE, STATUS_CANCELLED, STATUS_DONE, STATUS_IN_PROGRESS,
+from constants import (ADMIN_ROLE, DEFAULT_ROLE, GENERATED_PASSWORD_BYTES, MANAGER_ROLE, STATUS_CANCELLED, STATUS_DONE, STATUS_IN_PROGRESS,
                        PRIORITY_CRITICAL, PRIORITY_HIGH, PRIORITY_LOW, PRIORITY_MEDIUM, STATUS_PENDING)
 from database import commit_or_raise, db
 from models.category import Category
@@ -15,13 +16,6 @@ from models.user import User
 from utils.dates import utcnow
 
 log = logging.getLogger('seed')
-
-# Demo logins, used only outside production. Override each one through its environment variable.
-DEV_PASSWORD_FALLBACKS = {
-    'SEED_ADMIN_PASSWORD': '1234',
-    'SEED_USER_PASSWORD': 'abcd',
-    'SEED_MANAGER_PASSWORD': 'pass',
-}
 
 USERS = [
     ('João Silva', 'joao@email.com', 'SEED_ADMIN_PASSWORD', ADMIN_ROLE),
@@ -69,8 +63,8 @@ def _create_user(settings, name, email, password_variable, role):
     if not password:
         if settings.is_production:
             raise SystemExit(f'{password_variable} é obrigatória quando APP_ENV=production; seed cancelado')
-        password = DEV_PASSWORD_FALLBACKS[password_variable]
-        log.warning('%s não definida: usando a senha de desenvolvimento para %s', password_variable, email)
+        password = secrets.token_urlsafe(GENERATED_PASSWORD_BYTES)  # 16 bytes: 22 characters, above the minimum
+        log.warning('%s não definida: senha gerada para %s: %s (exibida só agora)', password_variable, email, password)
     user = User(name=name, email=email, role=role)
     user.set_password(password)
     return user
